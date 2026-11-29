@@ -53,7 +53,7 @@ export default function Methodology() {
         <Card title="4 · Historical vs simulated data">
           <ul className="list-disc pl-5 text-[12.5px] space-y-1">
             <li><b>Historical — CampusFest 2025:</b> the supplied workbook, immutable (<code>h_*</code> tables). No write endpoints exist.</li>
-            <li><b>Active — CampusFest Mumbai:</b> a simulated operating workspace (<code>a_*</code> tables) built from the 3-slide strategy, positioned at Day 35 of 90 using a configurable simulated as-of date, never the computer clock.</li>
+            <li><b>Active — CampusFest Mumbai (default):</b> a simulated operating workspace (<code>a_*</code> tables) built from the 3-slide strategy, positioned at Day 35 of 90 using a configurable simulated "today", never the computer clock. It powers Overview, Sponsors, Growth Strategies, Revenue and Action Center.</li><li><b>Historical Analysis</b> (lower sidebar) is the only page that reads the workbook.</li>
             <li>Every active record is flagged <i>simulated</i>. Historical confirmed value is never combined with simulated receipts. A few historical brand names are reused in the simulation with an explicit source reference.</li>
             <li>The historical reimport (<code>scripts/import_data.py</code>) replaces only <code>h_*</code> tables and cannot touch active records.</li>
           </ul>
@@ -109,7 +109,7 @@ export default function Methodology() {
         <ul className="list-disc pl-5 text-[12.5px] space-y-1">
           <li>Historical data is synthetic (fictional brands) and has no payment/receipt records; historical funnel stages mix brand- and opportunity-level counts.</li>
           <li>Active-campaign data is a simulation; stage probabilities, collection curve, minimum sample sizes and qualification bands are planning assumptions.</li>
-          <li>Insights are deterministic rules, not AI; the embedded AI copilot is not implemented in this phase (the services are structured so it can be added).</li>
+          <li>Recommendations come from deterministic rules ("Performance Insights"), not AI. The embedded AI copilot required by the assignment is NOT implemented yet; the APIs are structured so it can be added.</li>
           <li>Single-user, no authentication. SQLite requires a persistent filesystem when deployed.</li>
         </ul>
       </Card>

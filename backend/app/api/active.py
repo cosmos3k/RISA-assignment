@@ -125,6 +125,7 @@ def sponsor_detail(sid: str):
         row = next(r for r in _sponsor_rows(c, ctx) if r["id"] == sid)
         return {"sponsor": row, "interactions": sorted([i for i in ctx.inter if i["sponsor_id"] == sid], key=lambda i: i["date"] or "", reverse=True),
                 "opportunities": [_opp_row(ctx, o) for o in ctx.opps if o["sponsor_id"] == sid],
+                "payments": [p for p in ctx.payment_rows() if p["sponsor_id"] == sid],
                 "tasks": [t for t in ctx.tasks if t["sponsor_id"] == sid]}
 
 
@@ -325,8 +326,8 @@ def campaigns():
         return {"campaigns": perf, "budget_total": total, "budget_cap": cap, "over_cap": total > cap + 1e-9, "contingency": ctx.cfg["budget"]["contingency_inr"],
                 "spent_total": sum(p["spent"] for p in perf), "cash_target_sum": cash_t, "case": ctx.case, "cash_target_overall": ctx.cfg["cases"][ctx.case]["target_cash_inr"],
                 "decisions": ctx.decisions, "prioritization": ctx.cfg["prioritization"],
-                "warnings": ([f"Allocated budgets (₹{total:,.0f}) exceed the ₹{cap:,.0f} direct campaign budget."] if total > cap + 1e-9 else [])
-                + ([f"Cash campaign targets sum to ₹{cash_t:,.0f} but the {ctx.case} target is ₹{ctx.cfg['cases'][ctx.case]['target_cash_inr']:,.0f}."] if abs(cash_t - ctx.cfg["cases"][ctx.case]["target_cash_inr"]) > 1 else [])}
+                "warnings": ([f"Allocated budgets (₹{A.inr(total)}) exceed the ₹{A.inr(cap)} direct campaign budget."] if total > cap + 1e-9 else [])
+                + ([f"Cash campaign targets sum to ₹{A.inr(cash_t)} but the {ctx.case} target is ₹{A.inr(ctx.cfg['cases'][ctx.case]['target_cash_inr'])}."] if abs(cash_t - ctx.cfg["cases"][ctx.case]["target_cash_inr"]) > 1 else [])}
 
 
 @router.patch("/campaigns/{cid}")
@@ -438,7 +439,7 @@ def finance():
                              "signed_value": sum(o["signed_value"] for o in opps if o["stage"] == "signed"), "opportunities": len(opps)})
         return {"summary": fin, "payments": pays, "agencies": agencies, "commission_payments": ctx.comm_pay, "inkind": ctx.inkind_rows(),
                 "planned_expenses": list(ctx.planned.values()), "talent": list(ctx.talent.values()),
-                "signed_opportunities": [{"id": o["id"], "label": f"{ctx.sponsors[o['sponsor_id']]['name']} — ₹{o['signed_value']:,.0f}", "signed_value": o["signed_value"], "outstanding": max(0, o["signed_value"] - ver.get(o["id"], 0))} for o in ctx.signed_cash_opps()],
+                "signed_opportunities": [{"id": o["id"], "label": f"{ctx.sponsors[o['sponsor_id']]['name']} — ₹{A.inr(o['signed_value'])}", "signed_value": o["signed_value"], "outstanding": max(0, o["signed_value"] - ver.get(o["id"], 0))} for o in ctx.signed_cash_opps()],
                 "forecast": FC.forecast(ctx), "as_of": ctx.as_of.isoformat(), "festival_start": ctx.festival.isoformat(),
                 "rule": "Only VERIFIED receipts dated on/before the as-of date and before festival opening count as cash. Scheduled payments and confirmed value are never cash."}
 
@@ -454,7 +455,7 @@ def create_payment(body: S.Payment):
             raise HTTPException(422, "Payments can only be scheduled for SIGNED CASH opportunities (in-kind is never cash).")
         sched = one(c, "SELECT COALESCE(SUM(scheduled_amount),0) s FROM a_payments WHERE opportunity_id=?", (o["id"],))["s"]
         if sched + data["scheduled_amount"] > o["signed_value"] + 0.5:
-            raise HTTPException(422, f"Total scheduled (₹{sched + data['scheduled_amount']:,.0f}) would exceed the signed value (₹{o['signed_value']:,.0f})")
+            raise HTTPException(422, f"Total scheduled (₹{A.inr(sched + data['scheduled_amount'])}) would exceed the signed value (₹{A.inr(o['signed_value'])})")
         data.update(id=next_id(c, "a_payments", "PAY"), simulated=1)
         crud.insert(c, "a_payments", data)
         return {"id": data["id"]}
@@ -488,7 +489,7 @@ def _receipt_checks(c, payment, amount, receipt_date, exclude=None):
         raise HTTPException(422, f"Receipt date {receipt_date} is after the as-of date {ctx_asof}; receipts cannot be recorded in the future.")
     got = one(c, "SELECT COALESCE(SUM(amount),0) s FROM a_receipts WHERE payment_id=? AND id IS NOT ?", (payment["id"], exclude))["s"]
     if got + amount > payment["scheduled_amount"] + 0.5:
-        raise HTTPException(422, f"Receipts (₹{got + amount:,.0f}) would exceed the scheduled amount (₹{payment['scheduled_amount']:,.0f})")
+        raise HTTPException(422, f"Receipts (₹{A.inr(got + amount)}) would exceed the scheduled amount (₹{A.inr(payment['scheduled_amount'])})")
 
 
 @router.post("/receipts")
@@ -540,7 +541,7 @@ def quick_receipt(body: S.QuickReceipt):
             raise HTTPException(422, "Receipt date cannot be after the as-of date.")
         received = one(c, "SELECT COALESCE(SUM(r.amount),0) s FROM a_receipts r JOIN a_payments p ON p.id=r.payment_id WHERE p.opportunity_id=?", (o["id"],))["s"]
         if received + body.amount > o["signed_value"] + 0.5:
-            raise HTTPException(422, f"Receipts would total ₹{received + body.amount:,.0f}, above the signed value ₹{o['signed_value']:,.0f}")
+            raise HTTPException(422, f"Receipts would total ₹{A.inr(received + body.amount)}, above the signed value ₹{A.inr(o['signed_value'])}")
         remaining, created = body.amount, []
         for p in rows(c, "SELECT * FROM a_payments WHERE opportunity_id=? ORDER BY due_date, id", (o["id"],)):
             got = one(c, "SELECT COALESCE(SUM(amount),0) s FROM a_receipts WHERE payment_id=?", (p["id"],))["s"]

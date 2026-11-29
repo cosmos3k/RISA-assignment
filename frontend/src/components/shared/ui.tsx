@@ -85,3 +85,38 @@ export function Progress({ value, tone = "forest", max = 1 }: { value: number | 
   const col = tone === "terracotta" ? "bg-terracotta" : tone === "amber" ? "bg-amber" : "bg-forest";
   return <div className="h-1.5 rounded bg-[#ECEAE4] overflow-hidden"><div className={cx("h-full rounded", col)} style={{ width: `${w}%` }} /></div>;
 }
+
+/** Progressive disclosure: advanced details stay hidden until requested. */
+export function Disclosure({ title, hint, children, defaultOpen = false }: { title: ReactNode; hint?: ReactNode; children: ReactNode; defaultOpen?: boolean }) {
+  return (
+    <details open={defaultOpen} className="group bg-surface border border-line rounded-md">
+      <summary className="cursor-pointer list-none px-4 py-2.5 flex items-center gap-2 select-none">
+        <span className="text-stone transition-transform group-open:rotate-90">▸</span>
+        <span className="font-semibold text-[13.5px]">{title}</span>
+        {hint && <span className="text-[12px] text-stone">{hint}</span>}
+      </summary>
+      <div className="px-4 pb-4 pt-1">{children}</div>
+    </details>
+  );
+}
+
+export function Tabs({ tabs, value, onChange }: { tabs: { key: string; label: ReactNode }[]; value: string; onChange: (k: string) => void }) {
+  return (
+    <div className="inline-flex border border-line rounded-md overflow-hidden text-[13px] bg-white" role="tablist">
+      {tabs.map((t) => (
+        <button key={t.key} role="tab" aria-selected={value === t.key} onClick={() => onChange(t.key)} className={cx("px-3.5 py-1.5", value === t.key ? "bg-forest text-white" : "hover:bg-paper")}>{t.label}</button>
+      ))}
+    </div>
+  );
+}
+
+/** Plain-language decision labels used across the product. */
+export const DECISION: Record<string, { label: string; tone: string }> = {
+  scale: { label: "Scale", tone: "green" }, change: { label: "Change", tone: "amber" }, stop: { label: "Stop", tone: "terracotta" },
+  collecting_data: { label: "Collect more data", tone: "grey" }, insufficient_evidence: { label: "Collect more data", tone: "grey" }, not_started: { label: "Not started", tone: "grey" }, completed: { label: "Completed", tone: "ink" },
+};
+export const DecisionBadge = ({ status }: { status?: string | null }) => {
+  if (!status) return <span className="text-stone">—</span>;
+  const d = DECISION[status] ?? { label: status, tone: "grey" };
+  return <Badge tone={d.tone} title={status === "insufficient_evidence" ? "Review date reached but not enough observations yet" : undefined}>{d.label}</Badge>;
+};

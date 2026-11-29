@@ -15,7 +15,7 @@ export function FunnelBars({ stages, cashLabel }: { stages: Row[]; cashLabel?: s
             <span className="font-medium">{s.label}</span>
             <span className="num text-stone">
               <b className="text-ink">{num(s.actual)}</b>{s.plan ? <> / {num(s.plan)} plan ({pct(s.pct_of_plan, 0)})</> : null}
-              {s.conv_actual !== undefined && s.conv_actual !== null && <> · conv {pct(s.conv_actual)} <span title="Exact plan ratio">vs plan {pct(s.conv_plan)}</span></>}
+              {s.conv_actual !== undefined && s.conv_actual !== null && <> · conv {pct(s.conv_actual)}{s.conv_plan !== null && s.conv_plan !== undefined && <span title="Exact plan ratio"> vs plan {pct(s.conv_plan)}</span>}</>}
             </span>
           </div>
           <div className="relative h-4 bg-[#F1EFE9] rounded">

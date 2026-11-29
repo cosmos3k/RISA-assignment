@@ -16,3 +16,11 @@
 a_team, a_campaigns, a_sponsors (qualification scores s_*), a_contacts, a_interactions (introductions/enquiries/referrals feed experiments), a_opportunities (+ a_stage_history), a_payments, a_receipts (`verified`), a_agencies, a_talent, a_commission_payments, a_planned_expenses, a_inkind, a_experiments, a_decisions, a_tasks, a_expenditures, a_scenarios. Every row has `simulated=1`. Settings (as-of date, target case, commission default, stage probabilities) live in `meta`.
 
 Stable IDs: `OPP-0001`, `PAY-0001`, `RCP-0001`, `TSK-0001`, `SPN-0001`, `CMP-01`, `AGY-0001`, `TAL-0001`, `INK-0001`, `DEC-0001`, `SCN-0001`.
+
+## Where each table appears in the UI
+* Overview: a_opportunities, a_receipts, a_payments, a_inkind, a_campaigns (all derived on read)
+* Sponsors: a_sponsors, a_contacts, a_interactions, a_opportunities, a_stage_history, a_payments
+* Growth Strategies: a_campaigns, a_experiments, a_decisions, a_expenditures, a_agencies, a_talent
+* Revenue: a_payments, a_receipts, a_agencies, a_commission_payments, a_inkind, a_planned_expenses, a_scenarios
+* Action Center: a_tasks (+ insights computed on read)
+* Historical Analysis: h_* only

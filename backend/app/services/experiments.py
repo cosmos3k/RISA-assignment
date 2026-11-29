@@ -2,7 +2,7 @@
 Thresholds come from data/config/strategy.json -> experiments. Exact numeric comparisons (no rounding)."""
 from __future__ import annotations
 
-from .analytics import Ctx, d, safe_div
+from .analytics import Ctx, d, inr, safe_div
 
 
 def _pct(x):
@@ -215,8 +215,8 @@ def _inkind(ctx, e, camp, conf):
     cov = safe_div(covered, total_planned)
     proposals = [o for o in ctx.opps if o["campaign_id"] == camp["id"] and ctx.ever_reached.get(o["id"], -1) >= 3]
     out.update({"current_value": cov, "value_display": _pct(cov), "sample_size": len(proposals), "matured_sample": len(proposals),
-                "evidence": [{"type": "inkind", "id": r["id"], "label": f"{r['id']} {r['sponsor']} · {r['category']} · ₹{r['committed_value']:,.0f} ({r['status']})"} for r in rows_ if r["committed_value"] > 0]})
-    out["secondary"] = {"name": "Cost saved", "detail": f"committed ₹{covered:,.0f} of ₹{total_planned:,.0f} planned expenses; not cash revenue"}
+                "evidence": [{"type": "inkind", "id": r["id"], "label": f"{r['id']} {r['sponsor']} · {r['category']} · ₹{inr(r['committed_value'])} ({r['status']})"} for r in rows_ if r["committed_value"] > 0]})
+    out["secondary"] = {"name": "Cost saved", "detail": f"committed ₹{inr(covered)} of ₹{inr(total_planned)} planned expenses; not cash revenue"}
     ex, start = out["explanation"], d(e["start_date"])
     day_i = (ctx.as_of - start).days + 1
     if completed(e, out):

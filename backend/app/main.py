@@ -62,4 +62,7 @@ if FRONTEND_DIST.exists():
         if path.startswith("api/"):
             raise HTTPException(404, "Not found")
         f = FRONTEND_DIST / path
-        return FileResponse(f if path and f.is_file() else FRONTEND_DIST / "index.html")
+        if path and f.is_file():
+            return FileResponse(f)
+        # index.html must never be cached, otherwise a browser can keep running a stale build
+        return FileResponse(FRONTEND_DIST / "index.html", headers={"Cache-Control": "no-cache, no-store, must-revalidate"})

@@ -1,85 +1,15 @@
-import { useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
-import { useApp, useData } from "../hooks/useApp";
-import { api } from "../services/api";
-import { Badge, Button, Card, ErrorBox, Loading, Notice, PageHeader, StatusBadge } from "../components/shared/ui";
-import ActiveOnly from "../components/shared/ActiveOnly";
-import { Kpi } from "../components/dashboard/Kpi";
-import { DataTable } from "../components/shared/DataTable";
-import { Modal } from "../components/shared/Modal";
-import { Field, FormGrid, Input, Select, Textarea } from "../components/forms/Fields";
-import { fmtDate, lakh, pct, rupees, titleCase } from "../utils/format";
-import { Row } from "../types";
+import { useApp, useData } from "../../hooks/useApp";
+import { api } from "../../services/api";
+import { Badge, Button, Card, Loading, Notice, StatusBadge } from "../shared/ui";
+import { DataTable } from "../shared/DataTable";
+import { Modal } from "../shared/Modal";
+import { Field, FormGrid, Input, Select, Textarea } from "../forms/Fields";
+import { fmtDate, lakh, pct, rupees, titleCase } from "../../utils/format";
+import { Row } from "../../types";
 
-export default function Finance() {
-  const { mode } = useApp();
-  if (mode !== "active") return <ActiveOnly title="Finance & Collections" />;
-  return <Active />;
-}
-
-function Active() {
-  const { bump } = useApp();
-  const [sp, setSp] = useSearchParams();
-  const tab = sp.get("tab") || "payments";
-  const { data, loading, error, reload } = useData<Row>("/api/active/finance");
-  const [filter, setFilter] = useState("all");
-  const [pay, setPay] = useState<Row | null>(null);
-  const [form, setForm] = useState<string | null>(null);
-  if (loading) return <Loading />; if (error || !data) return <ErrorBox error={error ?? "?"} onRetry={reload} />;
-  const s = data.summary;
-  const pays: Row[] = data.payments.filter((p: Row) => filter === "all" || (filter === "overdue" && p.overdue) || (filter === "upcoming" && !p.overdue && p.status !== "paid" && !p.due_after_festival) || (filter === "risk" && p.at_risk) || (filter === "verify" && p.status === "pending_verification"));
-  const tabs = [["payments", "Payments"], ["commissions", "Aggregator commissions"], ["inkind", "In-kind tracker"]];
-  return (
-    <div className="space-y-4">
-      <PageHeader title="Finance & collections" subtitle="Cash collection is the primary objective. Only VERIFIED receipts before festival opening count as cash." actions={<>
-        <Button onClick={() => setForm("schedule")}><Plus size={13} />Schedule payment</Button><Button variant="primary" onClick={() => setForm("receipt")}><Plus size={13} />Record receipt</Button></>} />
-      <div className="grid grid-cols-6 gap-3">
-        <Kpi label="Signed cash value" value={lakh(s.signed_cash_value)} sub="contract value" /><Kpi emphasis label="Gross verified cash received" value={lakh(s.gross_verified_cash)} />
-        <Kpi label="Outstanding signed receivables" value={lakh(s.outstanding_receivables)} sub={`${lakh(s.unscheduled_signed_value)} unscheduled`} /><Kpi label="Overdue scheduled payments" value={lakh(s.overdue_amount)} sub={`${s.overdue_payment_count} payments`} tone={s.overdue_payment_count ? "bad" : undefined} />
-        <Kpi label="Expected future collections" value={lakh(data.forecast.expected_remaining)} sub="signed outstanding + pipeline" info="Forecast of additional pre-festival cash; not received." /><Kpi label="Direct campaign expenditure" value={lakh(s.direct_campaign_spend)} />
-        <Kpi label="Commission accrued" value={rupees(s.commission_accrued)} sub="on verified agency receipts" /><Kpi label="Commission paid" value={rupees(s.commission_paid)} sub={`${rupees(s.commission_outstanding)} owed`} />
-        <Kpi label="Net cash after commissions" value={lakh(s.net_cash_after_commission)} /><Kpi label="Net after commissions & spend" value={lakh(s.net_cash_after_commission_and_spend)} />
-        <Kpi label="In-kind committed (not cash)" value={lakh(s.inkind_committed)} /><Kpi label="In-kind realized (not cash)" value={lakh(s.inkind_realized)} />
-      </div>
-      <Notice tone="grey">{data.rule}</Notice>
-      <div className="inline-flex border border-line rounded-md overflow-hidden text-[13px]">{tabs.map(([k, l]) => <button key={k} className={`px-3 py-1.5 ${tab === k ? "bg-forest text-white" : "bg-white"}`} onClick={() => setSp({ tab: k })}>{l}</button>)}</div>
-
-      {tab === "payments" && (
-        <Card pad={false} title="Payment schedule" subtitle="Click a payment to view/verify receipts"
-          actions={<Select value={filter} onChange={setFilter} className="!w-[190px] !py-1" options={[{ value: "all", label: "All payments" }, { value: "overdue", label: "Overdue" }, { value: "upcoming", label: "Upcoming" }, { value: "risk", label: "At risk of missing festival" }, { value: "verify", label: "Pending verification" }]} />}>
-          <DataTable rows={pays} onRowClick={setPay} cols={[
-            { key: "id", header: "Payment", render: (p) => p.id }, { key: "s", header: "Sponsor", render: (p) => <div><b>{p.sponsor}</b><div className="text-[11.5px] text-stone">{p.opportunity_id} · {p.campaign}</div></div> },
-            { key: "a", header: "Scheduled", align: "right", render: (p) => rupees(p.scheduled_amount) }, { key: "d", header: "Due", render: (p) => <span className={p.overdue ? "text-terracotta font-medium" : p.due_after_festival ? "text-[#8a6420]" : ""}>{fmtDate(p.due_date)}{p.overdue ? ` (${p.days_overdue}d late)` : p.due_after_festival ? " · after festival" : ""}</span> },
-            { key: "r", header: "Received", align: "right", render: (p) => rupees(p.received) }, { key: "vr", header: "Verified (counts)", align: "right", render: (p) => rupees(p.verified_received) },
-            { key: "rd", header: "Last receipt", render: (p) => fmtDate(p.last_receipt_date) }, { key: "st", header: "Status", render: (p) => <StatusBadge value={p.status} /> },
-            { key: "v", header: "Verification", render: (p) => p.verification === "n/a" ? "—" : <Badge tone={p.verification === "verified" ? "green" : "amber"}>{p.verification}</Badge> }, { key: "n", header: "Note", render: (p) => <span className="text-[12px] text-stone">{p.note}</span> },
-          ]} />
-        </Card>
-      )}
-      {tab === "commissions" && (
-        <Card pad={false} title="Aggregator commissions" subtitle="Calculated on attributable VERIFIED receipts only — never on proposed or signed value. Separate from the ₹1.5L direct budget." actions={<><Button size="sm" onClick={() => setForm("agency")}>Add agency</Button><Button size="sm" variant="primary" onClick={() => setForm("commpay")}>Record commission payment</Button></>}>
-          <DataTable rows={data.agencies} cols={[
-            { key: "n", header: "Agency", render: (a) => <div><b>{a.name}</b><div className="text-[11.5px] text-stone">{a.id} · onboarded {fmtDate(a.onboarded_date)}</div></div> }, { key: "r", header: "Rate", align: "right", render: (a) => pct(a.rate) },
-            { key: "o", header: "Opps", align: "right", render: (a) => a.opportunities }, { key: "sv", header: "Signed value", align: "right", render: (a) => rupees(a.signed_value) },
-            { key: "v", header: "Attributable verified receipts", align: "right", render: (a) => rupees(a.attributable_verified) }, { key: "ac", header: "Commission accrued", align: "right", render: (a) => rupees(a.accrued) },
-            { key: "p", header: "Paid", align: "right", render: (a) => rupees(a.paid) }, { key: "ow", header: "Owed", align: "right", render: (a) => rupees(a.owed) }, { key: "nc", header: "Net sponsorship cash", align: "right", render: (a) => rupees(a.net_cash) },
-            { key: "d", header: "Flags", render: (a) => a.duplicate_attribution_flag ? <Badge tone="terracotta">duplicate attribution</Badge> : a.rate > 0.15 ? <Badge tone="terracotta">commission &gt; 15%</Badge> : <Badge tone="green">ok</Badge> },
-          ]} />
-        </Card>
-      )}
-      {tab === "inkind" && <InKind data={data} onAdd={() => setForm("inkind")} />}
-      {pay && <PaymentModal id={pay.id} onClose={() => setPay(null)} />}
-      {form === "schedule" && <ScheduleForm data={data} onClose={() => setForm(null)} />}
-      {form === "receipt" && <QuickReceiptForm data={data} onClose={() => setForm(null)} />}
-      {form === "agency" && <AgencyForm onClose={() => setForm(null)} />}
-      {form === "commpay" && <CommPayForm data={data} onClose={() => setForm(null)} />}
-      {form === "inkind" && <InKindForm data={data} onClose={() => setForm(null)} />}
-    </div>
-  );
-}
-
-function PaymentModal({ id, onClose }: { id: string; onClose: () => void }) {
+export function PaymentModal({ id, onClose }: { id: string; onClose: () => void }) {
   const { bump } = useApp();
   const { data } = useData<Row>("/api/active/finance");
   const [f, setF] = useState<Row>({ amount: "", receipt_date: "", reference: "", verified: false }); const [err, setErr] = useState<string | null>(null);
@@ -107,7 +37,7 @@ function PaymentModal({ id, onClose }: { id: string; onClose: () => void }) {
   );
 }
 
-function ScheduleForm({ data, onClose }: { data: Row; onClose: () => void }) {
+export function ScheduleForm({ data, onClose }: { data: Row; onClose: () => void }) {
   const { bump } = useApp(); const [f, setF] = useState<Row>({}); const [err, setErr] = useState<string | null>(null);
   return (
     <Modal title="Create payment schedule line" onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!f.opportunity_id || !f.amount || !f.due_date} onClick={async () => { try { await api.post("/api/active/payments", { opportunity_id: f.opportunity_id, scheduled_amount: Number(f.amount), due_date: f.due_date, note: f.note }); bump(); onClose(); } catch (e: any) { setErr(e.message); } }}>Create</Button></>}>
@@ -120,7 +50,7 @@ function ScheduleForm({ data, onClose }: { data: Row; onClose: () => void }) {
     </Modal>
   );
 }
-function QuickReceiptForm({ data, onClose }: { data: Row; onClose: () => void }) {
+export function QuickReceiptForm({ data, onClose }: { data: Row; onClose: () => void }) {
   const { bump } = useApp(); const [f, setF] = useState<Row>({ verified: true }); const [err, setErr] = useState<string | null>(null);
   return (
     <Modal title="Record receipt against a signed opportunity" onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!f.opportunity_id || !f.amount} onClick={async () => { try { await api.post("/api/active/receipts/quick", { opportunity_id: f.opportunity_id, amount: Number(f.amount), receipt_date: f.receipt_date || null, verified: f.verified ? 1 : 0, reference: f.reference || null }); bump(); onClose(); } catch (e: any) { setErr(e.message); } }}>Record receipt</Button></>}>
@@ -134,7 +64,7 @@ function QuickReceiptForm({ data, onClose }: { data: Row; onClose: () => void })
     </Modal>
   );
 }
-function AgencyForm({ onClose }: { onClose: () => void }) {
+export function AgencyForm({ onClose }: { onClose: () => void }) {
   const { bump } = useApp(); const [f, setF] = useState<Row>({ rate: "12.5" }); const [err, setErr] = useState<string | null>(null);
   return (
     <Modal title="Add aggregator agency" onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!f.name} onClick={async () => { try { await api.post("/api/active/agencies", { name: f.name, commission_rate: Number(f.rate) / 100, notes: f.notes }); bump(); onClose(); } catch (e: any) { setErr(e.message); } }}>Add</Button></>}>
@@ -142,7 +72,7 @@ function AgencyForm({ onClose }: { onClose: () => void }) {
     </Modal>
   );
 }
-function CommPayForm({ data, onClose }: { data: Row; onClose: () => void }) {
+export function CommPayForm({ data, onClose }: { data: Row; onClose: () => void }) {
   const { bump } = useApp(); const [f, setF] = useState<Row>({}); const [err, setErr] = useState<string | null>(null);
   return (
     <Modal title="Record commission payment" onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!f.agency_id || !f.amount} onClick={async () => { try { await api.post("/api/active/commission-payments", { agency_id: f.agency_id, amount: Number(f.amount), paid_date: f.date || null, note: f.note }); bump(); onClose(); } catch (e: any) { setErr(e.message); } }}>Record</Button></>}>
@@ -152,7 +82,7 @@ function CommPayForm({ data, onClose }: { data: Row; onClose: () => void }) {
   );
 }
 
-function InKind({ data, onAdd }: { data: Row; onAdd: () => void }) {
+export function InKind({ data, onAdd }: { data: Row; onAdd: () => void }) {
   const { bump } = useApp(); const [err, setErr] = useState<string | null>(null);
   const setStatus = async (k: Row, status: string) => { setErr(null); try { await api.patch(`/api/active/inkind/${k.id}`, { status }); bump(); } catch (e: any) { setErr(e.message); } };
   const byExp: Record<string, number> = {}; data.inkind.forEach((k: Row) => { byExp[k.expense_id] = (byExp[k.expense_id] || 0) + k.committed_value; });
@@ -178,9 +108,9 @@ function InKind({ data, onAdd }: { data: Row; onAdd: () => void }) {
     </div>
   );
 }
-function InKindForm({ data, onClose }: { data: Row; onClose: () => void }) {
+export function InKindForm({ data, onClose }: { data: Row; onClose: () => void }) {
   const { bump } = useApp(); const [f, setF] = useState<Row>({ status: "proposed" }); const [sp, setSp] = useState<Row[]>([]); const [err, setErr] = useState<string | null>(null);
-  useState(() => { api.get("/api/active/sponsors").then(setSp); });
+  useEffect(() => { api.get("/api/active/sponsors").then(setSp).catch(() => {}); }, []);
   return (
     <Modal title="Add in-kind commitment" onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!f.sponsor_id || !f.expense_id || !f.agreed_items} onClick={async () => { try { await api.post("/api/active/inkind", { sponsor_id: f.sponsor_id, expense_id: f.expense_id, agreed_items: f.agreed_items, validated_value: Number(f.validated_value || 0), delivery_deadline: f.deadline || null, status: f.status, notes: f.notes }); bump(); onClose(); } catch (e: any) { setErr(e.message); } }}>Add</Button></>}>
       <div className="space-y-3">{err && <Notice tone="terracotta">{err}</Notice>}

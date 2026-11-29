@@ -17,6 +17,17 @@ def d(s):
     return date.fromisoformat(str(s)[:10]) if s else None
 
 
+def inr(x) -> str:
+    """Indian digit grouping: 2212275 -> '22,12,275'."""
+    n = int(round(float(x or 0)))
+    s, neg = str(abs(n)), n < 0
+    if len(s) > 3:
+        head, tail = s[:-3], s[-3:]
+        head = ",".join([head[max(0, i - 2):i] for i in range(len(head), 0, -2)][::-1])
+        s = head + "," + tail
+    return ("-" if neg else "") + s
+
+
 def safe_div(a, b):
     """Zero-denominator safe ratio; returns None (rendered as N/A) rather than 0."""
     return None if not b else a / b

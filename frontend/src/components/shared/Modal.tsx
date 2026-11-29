@@ -21,3 +21,23 @@ export function Modal({ title, onClose, children, footer, wide }: { title: strin
     </div>
   );
 }
+
+/** Right-hand side drawer for record details. */
+export function Drawer({ title, subtitle, onClose, children }: { title: string; subtitle?: ReactNode; onClose: () => void; children: ReactNode }) {
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-40 bg-ink/25" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <aside role="dialog" aria-modal="true" aria-label={title} className="absolute right-0 top-0 h-full w-full max-w-[760px] bg-white border-l border-line shadow-xl flex flex-col">
+        <div className="flex items-start justify-between px-5 py-3.5 border-b border-line">
+          <div><h2 className="text-[16px] font-semibold">{title}</h2>{subtitle && <div className="text-[12.5px] text-stone mt-0.5">{subtitle}</div>}</div>
+          <Button variant="ghost" size="sm" onClick={onClose} aria-label="Close"><X size={16} /></Button>
+        </div>
+        <div className="flex-1 overflow-y-auto p-5 space-y-4">{children}</div>
+      </aside>
+    </div>
+  );
+}
