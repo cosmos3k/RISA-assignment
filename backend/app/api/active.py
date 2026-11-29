@@ -6,7 +6,7 @@ from datetime import timedelta
 from fastapi import APIRouter, HTTPException
 
 from ..config import strategy, today_iso
-from ..database import db, next_id, one, rows, set_meta
+from ..database import cached_rows, db, next_id, one, rows, set_meta
 from ..schemas import models as S
 from ..services import analytics as A
 from ..services import experiments as EX
@@ -88,7 +88,7 @@ def _score(s: dict) -> dict:
 def _sponsor_rows(conn, ctx, search="", industry=None, owner=None, klass=None):
     out = []
     contacts: dict[str, list] = {}
-    for k in rows(conn, "SELECT * FROM a_contacts"):
+    for k in cached_rows(conn, "SELECT * FROM a_contacts"):
         contacts.setdefault(k["sponsor_id"], []).append(k)
     for s in ctx.sponsors.values():
         opps = [o for o in ctx.opps if o["sponsor_id"] == s["id"]]

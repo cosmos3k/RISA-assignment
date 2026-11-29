@@ -9,6 +9,8 @@ import os
 import re
 import sqlite3
 import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
 import pandas as pd
@@ -153,9 +155,9 @@ def _get_pool():
     with _plock:
         if _pool is None:
             from psycopg_pool import ConnectionPool
-            _pool = ConnectionPool(conninfo=_conninfo(), min_size=1, max_size=int(os.environ.get("PG_POOL_MAX", "5")), open=False, name="sponsoros", timeout=30,
-                                   kwargs={"prepare_threshold": None, "row_factory": _row_factory, "connect_timeout": 15},  # no prepared statements: pooler-safe
-                                   check=ConnectionPool.check_connection)
+            _pool = ConnectionPool(conninfo=_conninfo(), min_size=1, max_size=int(os.environ.get("PG_POOL_MAX", "8")), open=False, name="sponsoros", timeout=30,
+                                   max_idle=300, max_lifetime=1800,
+                                   kwargs={"prepare_threshold": None, "row_factory": _row_factory, "connect_timeout": 15})  # no prepared statements: pooler-safe
             _pool.open(wait=True, timeout=45)
     return _pool
 
@@ -201,7 +203,26 @@ class PGConn:
         try:
             self.raw.rollback()
         finally:
+            self.raw._sponsoros_last = time.time()
             _get_pool().putconn(self.raw)
+
+
+IDLE_CHECK_S = 20  # a pooled connection unused for longer than this is pinged before reuse (the pooler may have dropped it)
+
+
+def _acquire(timeout: float = 30):
+    pool = _get_pool()
+    for _ in range(4):
+        raw = pool.getconn(timeout=timeout)
+        if time.time() - getattr(raw, "_sponsoros_last", 0) > IDLE_CHECK_S:
+            try:
+                raw.execute("SELECT 1")
+                raw.rollback()
+            except Exception:
+                pool.putconn(raw)      # broken connection: the pool discards it; try another
+                continue
+        return raw
+    return pool.getconn(timeout=timeout)
 
 
 def close_pool() -> None:
@@ -213,9 +234,9 @@ def close_pool() -> None:
             _pool = None
 
 
-def connect():
+def connect(timeout: float = 30):
     if IS_PG:
-        raw = _get_pool().getconn()
+        raw = _acquire(timeout)
         conn = PGConn(raw)
         if PG_SCHEMA:  # optional schema isolation (tests); transaction-local so it is safe behind a transaction pooler
             raw.execute(f'CREATE SCHEMA IF NOT EXISTS "{PG_SCHEMA}"')
@@ -277,44 +298,101 @@ def one(conn, sql, params=()):
 
 _cache: dict = {}
 _clock = threading.Lock()
+PARALLEL_WORKERS = 3
+
+
+def _lookup(key):
+    with _clock:
+        hit = _cache.get(key)
+        if hit and hit[0] == _version:
+            return hit[1]
+    return None
+
+
+def _store(key, v0, value):
+    with _clock:
+        if len(_cache) > 300:
+            _cache.clear()
+        _cache[key] = (v0, value)       # v0 = version observed BEFORE reading, so a racing write can never leave stale data labelled fresh
 
 
 def cached_rows(conn, sql, params=()):
-    """rows() with a snapshot cache valid until ANY committed write (data_version changes). Returns fresh dict copies.
-    Removes dozens of round-trips per request when the database is remote (Supabase)."""
+    """rows() with a snapshot cache valid until ANY committed write. Bypassed inside a transaction that already wrote
+    (read-your-own-writes). Returns fresh dict copies. Removes dozens of round-trips when the database is remote."""
+    if getattr(conn, "dirty", False):
+        return rows(conn, sql, params)
     key = (sql, tuple(params))
-    with _clock:
-        hit = _cache.get(key)
-        if hit and hit[0] == _version:
-            return [dict(r) for r in hit[1]]
+    hit = _lookup(key)
+    if hit is not None:
+        return [dict(r) for r in hit]
+    v0 = _version
     data = rows(conn, sql, params)
-    with _clock:
-        if len(_cache) > 300:
-            _cache.clear()
-        _cache[key] = (_version, data)
+    _store(key, v0, data)
     return [dict(r) for r in data]
 
 
+def cached_rows_many(conn, sqls: list[str]) -> list[list[dict]]:
+    """Several snapshot queries at once. On PostgreSQL the cache misses are fetched in parallel on separate pooled connections
+    (cold page load: ~27 round-trips become ~9 rounds). Falls back to sequential reads on any difficulty."""
+    if getattr(conn, "dirty", False):
+        return [rows(conn, q) for q in sqls]
+    out: list = [None] * len(sqls)
+    miss = []
+    for i, q in enumerate(sqls):
+        hit = _lookup((q, ()))
+        if hit is None:
+            miss.append(i)
+        else:
+            out[i] = [dict(r) for r in hit]
+    if miss:
+        v0 = _version
+        got: dict = {}
+        if IS_PG and len(miss) > 3:
+            def work(i):
+                try:
+                    c2 = connect(timeout=5)
+                except Exception:
+                    return i, None
+                try:
+                    return i, rows(c2, sqls[i])
+                except Exception:
+                    return i, None
+                finally:
+                    c2.close()
+            with ThreadPoolExecutor(max_workers=PARALLEL_WORKERS) as ex:
+                for i, data in ex.map(work, miss):
+                    if data is not None:
+                        got[i] = data
+        for i in miss:
+            if i not in got:
+                got[i] = rows(conn, sqls[i])
+        for i in miss:
+            _store((sqls[i], ()), v0, got[i])
+            out[i] = [dict(r) for r in got[i]]
+    return out
+
+
 def read_df(conn, sql, params=()) -> pd.DataFrame:
-    """pandas DataFrame from a query (works on both back-ends; keeps column names for empty results). Snapshot-cached."""
+    """pandas DataFrame from a query (both back-ends; keeps column names for empty results). Snapshot-cached like cached_rows."""
+    if getattr(conn, "dirty", False):
+        cur = conn.execute(sql, params)
+        return pd.DataFrame([list(r.values()) if isinstance(r, dict) else list(r) for r in cur.fetchall()], columns=[d[0] for d in cur.description])
     key = ("df", sql, tuple(params))
-    with _clock:
-        hit = _cache.get(key)
-        if hit and hit[0] == _version:
-            return hit[1].copy()
+    hit = _lookup(key)
+    if hit is not None:
+        return hit.copy()
+    v0 = _version
     cur = conn.execute(sql, params)
-    names = [d[0] for d in cur.description]
-    df = pd.DataFrame([list(r.values()) if isinstance(r, dict) else list(r) for r in cur.fetchall()], columns=names)
-    with _clock:
-        if len(_cache) > 300:
-            _cache.clear()
-        _cache[key] = (_version, df)
+    df = pd.DataFrame([list(r.values()) if isinstance(r, dict) else list(r) for r in cur.fetchall()], columns=[d[0] for d in cur.description])
+    _store(key, v0, df)
     return df.copy()
 
 
 def get_meta(conn, key, default=None):
-    r = conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
-    return r["value"] if r else default
+    for r in cached_rows(conn, "SELECT key, value FROM meta"):      # tiny table, snapshot-cached (bypassed after an uncommitted write)
+        if r["key"] == key:
+            return r["value"]
+    return default
 
 
 def set_meta(conn, key, value):

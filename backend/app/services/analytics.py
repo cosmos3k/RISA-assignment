@@ -6,7 +6,7 @@ import json
 from datetime import date, timedelta
 
 from ..config import campaign_start, default_as_of, festival_start, strategy
-from ..database import cached_rows, get_meta, rows, set_meta
+from ..database import cached_rows, cached_rows_many, get_meta, rows, set_meta
 
 STAGE_ORDER = {"prospecting": 0, "contacted": 1, "discovery": 2, "proposal_sent": 3, "negotiating": 4, "signed": 5}
 OPEN_STAGES = ["prospecting", "contacted", "discovery", "proposal_sent", "negotiating"]
@@ -83,27 +83,31 @@ class Ctx:
         self.case = case or self.settings["target_case"]
         self.festival = festival_start()
         self.cstart = campaign_start()
-        q = lambda sql: cached_rows(conn, sql)  # snapshot-cached until the next committed write (fewer DB round-trips)
-        self.team = {t["id"]: t for t in q("SELECT * FROM a_team")}
-        self.campaigns = q("SELECT * FROM a_campaigns ORDER BY COALESCE(rank, 99), id")
+        (team, campaigns, sponsors, opps, stage_hist, payments, receipts, agencies, talent, comm_pay, planned, inkind, spend, inter, tasks, experiments, decisions) = cached_rows_many(conn, [
+            "SELECT * FROM a_team", "SELECT * FROM a_campaigns ORDER BY COALESCE(rank, 99), id", "SELECT * FROM a_sponsors", "SELECT * FROM a_opportunities",
+            "SELECT * FROM a_stage_history ORDER BY entered_date, id", "SELECT * FROM a_payments", "SELECT * FROM a_receipts", "SELECT * FROM a_agencies", "SELECT * FROM a_talent",
+            "SELECT * FROM a_commission_payments", "SELECT * FROM a_planned_expenses", "SELECT * FROM a_inkind", "SELECT * FROM a_expenditures", "SELECT * FROM a_interactions",
+            "SELECT * FROM a_tasks", "SELECT * FROM a_experiments", "SELECT * FROM a_decisions ORDER BY decided_date DESC, logged_at DESC"])  # snapshot-cached; parallel on PostgreSQL
+        self.team = {t["id"]: t for t in team}
+        self.campaigns = campaigns
         self.camp = {c["id"]: c for c in self.campaigns}
         self.camp_key = {c["config_key"]: c for c in self.campaigns}
-        self.sponsors = {s["id"]: s for s in q("SELECT * FROM a_sponsors")}
-        self.opps = q("SELECT * FROM a_opportunities")
+        self.sponsors = {s["id"]: s for s in sponsors}
+        self.opps = opps
         self.opp = {o["id"]: o for o in self.opps}
-        self.stage_hist = q("SELECT * FROM a_stage_history ORDER BY entered_date, id")
-        self.payments = q("SELECT * FROM a_payments")
-        self.receipts = q("SELECT * FROM a_receipts")
-        self.agencies = {a["id"]: a for a in q("SELECT * FROM a_agencies")}
-        self.talent = {t["id"]: t for t in q("SELECT * FROM a_talent")}
-        self.comm_pay = q("SELECT * FROM a_commission_payments")
-        self.planned = {p["id"]: p for p in q("SELECT * FROM a_planned_expenses")}
-        self.inkind = q("SELECT * FROM a_inkind")
-        self.spend = q("SELECT * FROM a_expenditures")
-        self.inter = q("SELECT * FROM a_interactions")
-        self.tasks = q("SELECT * FROM a_tasks")
-        self.experiments = q("SELECT * FROM a_experiments")
-        self.decisions = q("SELECT * FROM a_decisions ORDER BY decided_date DESC, logged_at DESC")
+        self.stage_hist = stage_hist
+        self.payments = payments
+        self.receipts = receipts
+        self.agencies = {a["id"]: a for a in agencies}
+        self.talent = {t["id"]: t for t in talent}
+        self.comm_pay = comm_pay
+        self.planned = {p["id"]: p for p in planned}
+        self.inkind = inkind
+        self.spend = spend
+        self.inter = inter
+        self.tasks = tasks
+        self.experiments = experiments
+        self.decisions = decisions
         self.ever_reached: dict[str, int] = {}
         for h in self.stage_hist:
             if d(h["entered_date"]) <= self.as_of and h["stage"] in STAGE_ORDER:

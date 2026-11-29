@@ -9,7 +9,7 @@ from __future__ import annotations
 import pandas as pd
 
 from ..config import WORKBOOK_PATH, today_iso
-from ..database import columns, db, one, read_df, rows
+from ..database import cached_rows, columns, db, one, read_df, rows
 
 SHEETS = {
     "Event": ("h_event", None),
@@ -86,7 +86,7 @@ def validation_report() -> list[dict]:
 
 # ---------------------------------------------------------------- snapshots
 def _cutoff(conn, cutoff: str | None) -> str:
-    ev = one(conn, "SELECT * FROM h_event")
+    ev = cached_rows(conn, "SELECT * FROM h_event")[0]
     d = cutoff or ev["history_end"][:10]
     return f"{d} 23:59:59"
 
@@ -97,9 +97,14 @@ def _latest(df: pd.DataFrame, key: str, cut: str) -> pd.DataFrame:
     return d.groupby(key).tail(1)
 
 
+def _upto(df: pd.DataFrame, col: str, cut: str) -> pd.DataFrame:
+    """Rows whose ISO-text timestamp column is <= cutoff (same semantics as SQL `col <= ?`; NULLs excluded)."""
+    return df[df[col].notna() & (df[col] <= cut)]
+
+
 def _opp_state(conn, cut: str) -> pd.DataFrame:
     h = read_df(conn, "SELECT * FROM h_opp_history")
-    o = read_df(conn, "SELECT * FROM h_opportunities WHERE created_at <= ?", (cut,))
+    o = _upto(read_df(conn, "SELECT * FROM h_opportunities"), "created_at", cut)
     latest = _latest(h, "opportunity_id", cut)[["opportunity_id", "stage", "proposed_value_inr", "confirmed_value_inr", "owner_name", "effective_at"]]
     s = o.merge(latest, on="opportunity_id", how="left")
     # ever reached proposal-or-later at/before cutoff (history is state-versioned, so look at all versions <= cut)
@@ -112,12 +117,12 @@ def _opp_state(conn, cut: str) -> pd.DataFrame:
 def summary(cutoff: str | None = None) -> dict:
     with db() as c:
         cut = _cutoff(c, cutoff)
-        ev = one(c, "SELECT * FROM h_event")
-        brands = read_df(c, "SELECT * FROM h_brands WHERE created_at <= ?", (cut,))
-        inter = read_df(c, "SELECT * FROM h_interactions WHERE occurred_at <= ?", (cut,))
+        ev = cached_rows(c, "SELECT * FROM h_event")[0]
+        brands = _upto(read_df(c, "SELECT * FROM h_brands"), "created_at", cut)
+        inter = _upto(read_df(c, "SELECT * FROM h_interactions"), "occurred_at", cut)
         qual = read_df(c, "SELECT * FROM h_qualification")
         opps = _opp_state(c, cut)
-        tg = read_df(c, "SELECT * FROM h_targets WHERE effective_at <= ? ORDER BY effective_at DESC", (cut,))
+        tg = _upto(read_df(c, "SELECT * FROM h_targets"), "effective_at", cut).sort_values("effective_at", ascending=False)
 
         contacted = inter[inter.event_type.isin(["outreach_sent", "introduction_received", "web_inbound"])].brand_id.nunique()
         replied = inter[inter.event_type == "replied"].brand_id.nunique()
@@ -129,7 +134,8 @@ def summary(cutoff: str | None = None) -> dict:
         conf = opps[opps.stage == "partner_confirmed"]
         confc = conf[conf.support_type == "cash"]
         created = pd.to_datetime(opps.set_index("opportunity_id").created_at)
-        h = read_df(c, "SELECT * FROM h_opp_history WHERE stage='partner_confirmed' AND effective_at <= ?", (cut,))
+        h = _upto(read_df(c, "SELECT * FROM h_opp_history"), "effective_at", cut)
+        h = h[h["stage"] == "partner_confirmed"]
         first_conf = pd.to_datetime(h.groupby("opportunity_id").effective_at.min())
         cyc = ((first_conf - created.reindex(first_conf.index)).dt.total_seconds() / 86400).reindex(conf.opportunity_id).dropna()
         tgt = tg.iloc[0].to_dict() if len(tg) else None
@@ -145,7 +151,7 @@ def summary(cutoff: str | None = None) -> dict:
         return {
             "event": ev, "cutoff": cut, "funnel": funnel,
             "kpis": {
-                "brands": int(len(brands)), "contacts": int(c.execute("SELECT COUNT(*) FROM h_contacts WHERE created_at <= ?", (cut,)).fetchone()[0]),
+                "brands": int(len(brands)), "contacts": int(len(_upto(read_df(c, "SELECT * FROM h_contacts"), "created_at", cut))),
                 "opportunities": int(len(opps)),
                 "qualified_brands": int(qcounts.get("qualified", 0)),
                 "meetings_held_brands": int(meetings),
@@ -181,7 +187,7 @@ def campaigns(cutoff: str | None = None) -> list[dict]:
     with db() as c:
         cut = _cutoff(c, cutoff)
         camp = read_df(c, "SELECT * FROM h_campaigns")
-        inter = read_df(c, "SELECT * FROM h_interactions WHERE occurred_at <= ?", (cut,))
+        inter = _upto(read_df(c, "SELECT * FROM h_interactions"), "occurred_at", cut)
         opps = _opp_state(c, cut)
         out = []
         for _, k in camp.iterrows():
@@ -219,11 +225,12 @@ def deprioritized_check(cutoff: str | None = None) -> dict:
 def brands(search: str = "", cutoff: str | None = None) -> list[dict]:
     with db() as c:
         cut = _cutoff(c, cutoff)
-        b = read_df(c, "SELECT * FROM h_brands WHERE created_at <= ?", (cut,))
+        b = _upto(read_df(c, "SELECT * FROM h_brands"), "created_at", cut)
         q = _latest(read_df(c, "SELECT * FROM h_qualification"), "brand_id", cut)[["brand_id", "qualification_status", "source_campaign_name"]]
-        ct = read_df(c, "SELECT brand_id, COUNT(*) n FROM h_contacts WHERE created_at <= ? GROUP BY brand_id", (cut,))
-        op = read_df(c, "SELECT brand_id, COUNT(*) n FROM h_opportunities WHERE created_at <= ? GROUP BY brand_id", (cut,))
-        ia = read_df(c, "SELECT brand_id, COUNT(*) n, MAX(occurred_at) last_ts FROM h_interactions WHERE occurred_at <= ? GROUP BY brand_id", (cut,))
+        ct = _upto(read_df(c, "SELECT brand_id, created_at FROM h_contacts"), "created_at", cut).groupby("brand_id").size().rename("n").reset_index()
+        op = _upto(read_df(c, "SELECT brand_id, created_at FROM h_opportunities"), "created_at", cut).groupby("brand_id").size().rename("n").reset_index()
+        ia_src = _upto(read_df(c, "SELECT brand_id, occurred_at FROM h_interactions"), "occurred_at", cut)
+        ia = ia_src.groupby("brand_id").agg(n=("occurred_at", "size"), last_ts=("occurred_at", "max")).reset_index()
         d = b.merge(q, on="brand_id", how="left").merge(ct.rename(columns={"n": "contacts"}), on="brand_id", how="left") \
             .merge(op.rename(columns={"n": "opportunities"}), on="brand_id", how="left") \
             .merge(ia.rename(columns={"n": "interactions", "last_ts": "last_interaction"}), on="brand_id", how="left")
@@ -237,16 +244,18 @@ def brands(search: str = "", cutoff: str | None = None) -> list[dict]:
 def brand_detail(brand_id: str, cutoff: str | None = None) -> dict | None:
     with db() as c:
         cut = _cutoff(c, cutoff)
-        b = one(c, "SELECT * FROM h_brands WHERE brand_id=?", (brand_id,))
-        if not b:
+        bs = [r for r in cached_rows(c, "SELECT * FROM h_brands") if r["brand_id"] == brand_id]
+        if not bs:
             return None
+        f = lambda sql, key, tcol: sorted([r for r in cached_rows(c, sql) if r["brand_id"] == brand_id and r[tcol] is not None and r[tcol] <= cut], key=lambda r: r[tcol])
+        pick = lambda r, cols: {k: r[k] for k in cols}
         return {
-            "brand": b,
-            "contacts": rows(c, "SELECT * FROM h_contacts WHERE brand_id=? AND created_at<=?", (brand_id, cut)),
-            "interactions": rows(c, "SELECT interaction_id,event_type,outcome,summary,occurred_at,campaign_name,contact_name FROM h_interactions WHERE brand_id=? AND occurred_at<=? ORDER BY occurred_at", (brand_id, cut)),
-            "qualification_history": rows(c, "SELECT history_id,qualification_status,reason,source_campaign_name,effective_at FROM h_qualification WHERE brand_id=? AND effective_at<=? ORDER BY effective_at", (brand_id, cut)),
-            "opportunities": rows(c, "SELECT * FROM h_opportunities WHERE brand_id=? AND created_at<=?", (brand_id, cut)),
-            "opportunity_history": rows(c, "SELECT history_id,opportunity_id,stage,proposed_value_inr,confirmed_value_inr,owner_name,effective_at FROM h_opp_history WHERE brand_id=? AND effective_at<=? ORDER BY effective_at", (brand_id, cut)),
+            "brand": bs[0],
+            "contacts": f("SELECT * FROM h_contacts", "contact_id", "created_at"),
+            "interactions": [pick(r, ["interaction_id", "event_type", "outcome", "summary", "occurred_at", "campaign_name", "contact_name"]) for r in f("SELECT * FROM h_interactions", "interaction_id", "occurred_at")],
+            "qualification_history": [pick(r, ["history_id", "qualification_status", "reason", "source_campaign_name", "effective_at"]) for r in f("SELECT * FROM h_qualification", "history_id", "effective_at")],
+            "opportunities": f("SELECT * FROM h_opportunities", "opportunity_id", "created_at"),
+            "opportunity_history": [pick(r, ["history_id", "opportunity_id", "stage", "proposed_value_inr", "confirmed_value_inr", "owner_name", "effective_at"]) for r in f("SELECT * FROM h_opp_history", "history_id", "effective_at")],
         }
 
 
@@ -261,13 +270,13 @@ def opportunities(cutoff: str | None = None) -> list[dict]:
 def opportunity_history(opportunity_id: str, cutoff: str | None = None) -> list[dict]:
     with db() as c:
         cut = _cutoff(c, cutoff)
-        return rows(c, "SELECT * FROM h_opp_history WHERE opportunity_id=? AND effective_at<=? ORDER BY effective_at", (opportunity_id, cut))
+        return sorted([r for r in cached_rows(c, "SELECT * FROM h_opp_history") if r["opportunity_id"] == opportunity_id and r["effective_at"] is not None and r["effective_at"] <= cut], key=lambda r: r["effective_at"])
 
 
 def timeline(cutoff: str | None = None) -> list[dict]:
     """Weekly cumulative: positive-reply brands, qualified brands, confirmed partnerships vs targets."""
     with db() as c:
-        ev = one(c, "SELECT * FROM h_event")
+        ev = cached_rows(c, "SELECT * FROM h_event")[0]
         end = pd.Timestamp(cutoff or ev["history_end"][:10])
         days = pd.date_range(ev["history_start"], end, freq="7D")
         out = []

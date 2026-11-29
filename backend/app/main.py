@@ -1,4 +1,5 @@
 """SponsorOS FastAPI app. Serves the API and (if built) the React frontend from one origin."""
+import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
@@ -13,9 +14,21 @@ from .database import db, init_schema, rows
 from .services import historical as H
 from .services import seed
 
+def _warm():
+    """Pre-load the in-memory snapshots (and the DB pool) in the background so the first visitor gets a fast page. Failures are harmless."""
+    try:
+        from .services import analytics as A
+        with db() as c:
+            A.Ctx(c)
+        H.summary()
+    except Exception:
+        pass
+
+
 @asynccontextmanager
 async def lifespan(_app):
     _startup()
+    threading.Thread(target=_warm, daemon=True, name="sponsoros-warmup").start()
     yield
     database.close_pool()
 
