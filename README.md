@@ -1,5 +1,7 @@
 # SponsorOS — Sponsorship Growth Center
 
+**Live app:** https://risa-assignment.onrender.com · **GitHub:** https://github.com/cosmos3k/RISA-assignment · Production: Render Free + Supabase PostgreSQL; local: SQLite.
+
 RISA Labs Growth APM assignment · **Challenge B: Sponsorship Growth** · Mumbai · 90-day campaign
 Candidate: Kartik Vaishnav, IIT Bombay. Built with Claude Code assistance.
 
