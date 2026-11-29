@@ -9,7 +9,7 @@ from __future__ import annotations
 import pandas as pd
 
 from ..config import WORKBOOK_PATH, today_iso
-from ..database import db, rows, one
+from ..database import columns, db, one, read_df, rows
 
 SHEETS = {
     "Event": ("h_event", None),
@@ -60,7 +60,7 @@ def import_workbook(force: bool = False) -> dict:
             else:
                 df = df.drop_duplicates()
                 conflicts = 0
-            cols = [r["name"] for r in c.execute(f"PRAGMA table_info({table})").fetchall()]
+            cols = columns(c, table)
             df = df[[x for x in df.columns if x in cols]]
             df = df.astype(object).where(df.notna(), None)
             c.execute(f"DELETE FROM {table}")
@@ -98,8 +98,8 @@ def _latest(df: pd.DataFrame, key: str, cut: str) -> pd.DataFrame:
 
 
 def _opp_state(conn, cut: str) -> pd.DataFrame:
-    h = pd.read_sql("SELECT * FROM h_opp_history", conn)
-    o = pd.read_sql("SELECT * FROM h_opportunities WHERE created_at <= ?", conn, params=(cut,))
+    h = read_df(conn, "SELECT * FROM h_opp_history")
+    o = read_df(conn, "SELECT * FROM h_opportunities WHERE created_at <= ?", (cut,))
     latest = _latest(h, "opportunity_id", cut)[["opportunity_id", "stage", "proposed_value_inr", "confirmed_value_inr", "owner_name", "effective_at"]]
     s = o.merge(latest, on="opportunity_id", how="left")
     # ever reached proposal-or-later at/before cutoff (history is state-versioned, so look at all versions <= cut)
@@ -113,11 +113,11 @@ def summary(cutoff: str | None = None) -> dict:
     with db() as c:
         cut = _cutoff(c, cutoff)
         ev = one(c, "SELECT * FROM h_event")
-        brands = pd.read_sql("SELECT * FROM h_brands WHERE created_at <= ?", c, params=(cut,))
-        inter = pd.read_sql("SELECT * FROM h_interactions WHERE occurred_at <= ?", c, params=(cut,))
-        qual = pd.read_sql("SELECT * FROM h_qualification", c)
+        brands = read_df(c, "SELECT * FROM h_brands WHERE created_at <= ?", (cut,))
+        inter = read_df(c, "SELECT * FROM h_interactions WHERE occurred_at <= ?", (cut,))
+        qual = read_df(c, "SELECT * FROM h_qualification")
         opps = _opp_state(c, cut)
-        tg = pd.read_sql("SELECT * FROM h_targets WHERE effective_at <= ? ORDER BY effective_at DESC", c, params=(cut,))
+        tg = read_df(c, "SELECT * FROM h_targets WHERE effective_at <= ? ORDER BY effective_at DESC", (cut,))
 
         contacted = inter[inter.event_type.isin(["outreach_sent", "introduction_received", "web_inbound"])].brand_id.nunique()
         replied = inter[inter.event_type == "replied"].brand_id.nunique()
@@ -129,7 +129,7 @@ def summary(cutoff: str | None = None) -> dict:
         conf = opps[opps.stage == "partner_confirmed"]
         confc = conf[conf.support_type == "cash"]
         created = pd.to_datetime(opps.set_index("opportunity_id").created_at)
-        h = pd.read_sql("SELECT * FROM h_opp_history WHERE stage='partner_confirmed' AND effective_at <= ?", c, params=(cut,))
+        h = read_df(c, "SELECT * FROM h_opp_history WHERE stage='partner_confirmed' AND effective_at <= ?", (cut,))
         first_conf = pd.to_datetime(h.groupby("opportunity_id").effective_at.min())
         cyc = ((first_conf - created.reindex(first_conf.index)).dt.total_seconds() / 86400).reindex(conf.opportunity_id).dropna()
         tgt = tg.iloc[0].to_dict() if len(tg) else None
@@ -180,8 +180,8 @@ def summary(cutoff: str | None = None) -> dict:
 def campaigns(cutoff: str | None = None) -> list[dict]:
     with db() as c:
         cut = _cutoff(c, cutoff)
-        camp = pd.read_sql("SELECT * FROM h_campaigns", c)
-        inter = pd.read_sql("SELECT * FROM h_interactions WHERE occurred_at <= ?", c, params=(cut,))
+        camp = read_df(c, "SELECT * FROM h_campaigns")
+        inter = read_df(c, "SELECT * FROM h_interactions WHERE occurred_at <= ?", (cut,))
         opps = _opp_state(c, cut)
         out = []
         for _, k in camp.iterrows():
@@ -219,14 +219,14 @@ def deprioritized_check(cutoff: str | None = None) -> dict:
 def brands(search: str = "", cutoff: str | None = None) -> list[dict]:
     with db() as c:
         cut = _cutoff(c, cutoff)
-        b = pd.read_sql("SELECT * FROM h_brands WHERE created_at <= ?", c, params=(cut,))
-        q = _latest(pd.read_sql("SELECT * FROM h_qualification", c), "brand_id", cut)[["brand_id", "qualification_status", "source_campaign_name"]]
-        ct = pd.read_sql("SELECT brand_id, COUNT(*) n FROM h_contacts WHERE created_at <= ? GROUP BY brand_id", c, params=(cut,))
-        op = pd.read_sql("SELECT brand_id, COUNT(*) n FROM h_opportunities WHERE created_at <= ? GROUP BY brand_id", c, params=(cut,))
-        ia = pd.read_sql("SELECT brand_id, COUNT(*) n, MAX(occurred_at) last FROM h_interactions WHERE occurred_at <= ? GROUP BY brand_id", c, params=(cut,))
+        b = read_df(c, "SELECT * FROM h_brands WHERE created_at <= ?", (cut,))
+        q = _latest(read_df(c, "SELECT * FROM h_qualification"), "brand_id", cut)[["brand_id", "qualification_status", "source_campaign_name"]]
+        ct = read_df(c, "SELECT brand_id, COUNT(*) n FROM h_contacts WHERE created_at <= ? GROUP BY brand_id", (cut,))
+        op = read_df(c, "SELECT brand_id, COUNT(*) n FROM h_opportunities WHERE created_at <= ? GROUP BY brand_id", (cut,))
+        ia = read_df(c, "SELECT brand_id, COUNT(*) n, MAX(occurred_at) last_ts FROM h_interactions WHERE occurred_at <= ? GROUP BY brand_id", (cut,))
         d = b.merge(q, on="brand_id", how="left").merge(ct.rename(columns={"n": "contacts"}), on="brand_id", how="left") \
             .merge(op.rename(columns={"n": "opportunities"}), on="brand_id", how="left") \
-            .merge(ia.rename(columns={"n": "interactions", "last": "last_interaction"}), on="brand_id", how="left")
+            .merge(ia.rename(columns={"n": "interactions", "last_ts": "last_interaction"}), on="brand_id", how="left")
         if search:
             s = search.lower()
             d = d[d.brand_name.str.lower().str.contains(s) | d.industry.str.lower().str.contains(s) | d.brand_id.str.lower().str.contains(s)]

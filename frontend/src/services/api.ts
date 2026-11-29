@@ -8,13 +8,14 @@ async function req<T = any>(method: string, path: string, body?: unknown): Promi
   try {
     const headers: Record<string, string> = {};
     if (body !== undefined) headers["Content-Type"] = "application/json";
-    try { const code = sessionStorage.getItem("sponsoros.access"); if (code && path.startsWith("/api/copilot")) headers["X-Access-Code"] = code; } catch { /* storage unavailable */ }
+    try { const code = localStorage.getItem("sponsoros.access"); if (code && path.startsWith("/api/")) headers["X-Access-Code"] = code; } catch { /* storage unavailable */ }
     res = await fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
   } catch {
     throw new ApiError("Cannot reach the SponsorOS server. If you are running it locally, start it with ./start.sh, then press Retry.", 0);
   }
   if (!res.ok) {
     let msg = `${res.status} ${res.statusText}`;
+    if (res.status === 401) window.dispatchEvent(new CustomEvent("sponsoros:access-required"));
     try {
       const j = await res.json();
       if (typeof j.detail === "string") msg = j.detail;

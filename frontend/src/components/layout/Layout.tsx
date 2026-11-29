@@ -6,6 +6,7 @@ import { Select, Input } from "../forms/Fields";
 import { Badge, Button, cx } from "../shared/ui";
 import { fmtDate } from "../../utils/format";
 import CopilotPanel from "../copilot/CopilotPanel";
+import AccessControl from "./AccessControl";
 
 const MAIN = [
   { to: "/", label: "Overview", q: "Are we on track?", icon: LayoutDashboard },
@@ -59,6 +60,7 @@ export default function Layout() {
               </label>
               <Select value={settings.target_case} onChange={(v) => updateSettings({ target_case: v })} options={[{ value: "base", label: "Base target (₹28.05L)" }, { value: "stretch", label: "Stretch target (₹47.25L)" }]} className="!w-[190px] !py-1" aria-label="Target case" />
           </>)}
+            <AccessControl />
             <Button variant="primary" onClick={() => setAi((v) => !v)} aria-label="Ask AI" aria-expanded={ai}><Sparkles size={14} />Ask AI</Button>
           </div>
         </header>

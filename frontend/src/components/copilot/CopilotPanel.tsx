@@ -135,7 +135,7 @@ export default function CopilotPanel({ open, onClose }: { open: boolean; onClose
 
       {needCode && (
         <div className="px-4 pb-2"><Notice tone="amber">This demo requires an access code for the AI copilot.
-          <div className="flex gap-2 mt-2"><Input type="password" placeholder="Access code" value={code} onChange={(e) => setCode(e.target.value)} /><Button size="sm" variant="primary" onClick={() => { try { sessionStorage.setItem("sponsoros.access", code.trim()); } catch { /* ignore */ } setNeedCode(false); retry(); }}>Save & retry</Button></div></Notice></div>
+          <div className="flex gap-2 mt-2"><Input type="password" placeholder="Access code" value={code} onChange={(e) => setCode(e.target.value)} /><Button size="sm" variant="primary" onClick={() => { try { localStorage.setItem("sponsoros.access", code.trim()); } catch { /* ignore */ } setNeedCode(false); retry(); }}>Save & retry</Button></div></Notice></div>
       )}
       <form className="border-t border-line p-3 flex gap-2 items-end" onSubmit={(e) => { e.preventDefault(); ask(input); }}>
         <textarea aria-label="Ask the Growth Copilot" value={input} maxLength={1200} rows={2} disabled={!!disabled} placeholder={disabled ? "AI copilot unavailable" : "Ask about performance, strategies, payments…"}

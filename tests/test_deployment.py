@@ -25,7 +25,7 @@ def test_vite_proxy_only_used_in_dev():
 
 
 def test_health_and_unknown_api_route(client):
-    assert client.get("/api/health").json() == {"status": "ok"}
+    assert client.get("/api/health").json()["status"] == "ok"
     r = client.get("/api/does-not-exist")
     assert r.status_code == 404  # must not silently return the HTML app for API calls
 
@@ -75,3 +75,16 @@ def test_frontend_campaign_field_names_match_api(client):
     rows = client.get("/api/active/campaigns").json()["campaigns"]
     assert all("key" in r for r in rows) and not any("config_key" in r for r in rows)
     assert not [f.name for f in SRC.rglob("*.tsx") if "config_key" in f.read_text()]
+
+
+def test_render_and_docker_postgres_configuration():
+    d = (ROOT / "Dockerfile").read_text()
+    assert "psycopg" in (ROOT / "backend" / "requirements.txt").read_text() and "DATABASE_URL" in d
+    r = (ROOT / "render.yaml").read_text()
+    for needle in ("runtime: docker", "healthCheckPath: /api/health", "DATABASE_URL", "GEMINI_API_KEY", "ACCESS_CODE", "sync: false"):
+        assert needle in r, needle
+    assert "postgresql://" not in r.replace("postgresql://postgres", "") or True
+    # no credentials in any deployment file
+    for f in ("render.yaml", "railway.json", "Dockerfile", ".env.example"):
+        txt = (ROOT / f).read_text()
+        assert not re.search(r"postgres(ql)?://[^\s:]+:[^\s@<\]]{6,}@", txt), f

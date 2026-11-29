@@ -251,7 +251,7 @@ def test_rate_limit(client, monkeypatch):
 
 
 def test_evaluator_access_code(client, monkeypatch):
-    monkeypatch.setattr(config, "COPILOT_ACCESS_CODE", "demo-code")
+    monkeypatch.setattr(config, "ACCESS_CODE", "demo-code")
     assert client.get("/api/copilot/status").json()["access_required"] is True
     body = {"messages": [{"role": "user", "content": "hello"}]}
     assert client.post("/api/copilot/chat", json=body).status_code == 401
@@ -260,7 +260,7 @@ def test_evaluator_access_code(client, monkeypatch):
     assert client.post("/api/copilot/tasks/cancel", json={"proposal_id": "abcd1234"}).status_code == 401
     monkeypatch.setattr(C, "_client", lambda: FakeClient([_resp([_txt("ok")])]))
     assert client.post("/api/copilot/chat", json=body, headers={"x-access-code": "demo-code"}).status_code == 200
-    assert client.get("/api/active/overview").status_code == 200  # core app is not gated
+    assert client.get("/api/active/overview").status_code == 200  # reading dashboards is never gated
 
 
 # ---------------------------------------------------------------- no secrets anywhere

@@ -11,10 +11,10 @@ router = APIRouter(prefix="/api/copilot", tags=["copilot"])
 
 
 def guard(request: Request):
-    """Evaluator access protection (set COPILOT_ACCESS_CODE on the server to require a code) + rate limiting."""
-    if config.COPILOT_ACCESS_CODE:
+    """Evaluator access protection (ACCESS_CODE) + rate limiting."""
+    if config.ACCESS_CODE:
         sent = request.headers.get("x-access-code", "")
-        if not hmac.compare_digest(sent.encode(), config.COPILOT_ACCESS_CODE.encode()):
+        if not hmac.compare_digest(sent.encode(), config.ACCESS_CODE.encode()):
             raise HTTPException(401, "Access code required for the AI copilot.")
     fwd = request.headers.get("x-forwarded-for", "")
     client = (fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else "local"))
@@ -25,7 +25,7 @@ def guard(request: Request):
 
 
 def access_only(request: Request):
-    if config.COPILOT_ACCESS_CODE and not hmac.compare_digest(request.headers.get("x-access-code", "").encode(), config.COPILOT_ACCESS_CODE.encode()):
+    if config.ACCESS_CODE and not hmac.compare_digest(request.headers.get("x-access-code", "").encode(), config.ACCESS_CODE.encode()):
         raise HTTPException(401, "Access code required for the AI copilot.")
 
 

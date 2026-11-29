@@ -59,7 +59,7 @@ class CopilotError(Exception):
 
 # ----------------------------------------------------------------------------- availability / abuse control
 def status() -> dict:
-    return {"enabled": bool(config.gemini_api_key()), "model": config.GEMINI_MODEL, "fallback_models": config.GEMINI_FALLBACK_MODELS, "access_required": bool(config.COPILOT_ACCESS_CODE),
+    return {"enabled": bool(config.gemini_api_key()), "model": config.GEMINI_MODEL, "fallback_models": config.GEMINI_FALLBACK_MODELS, "access_required": bool(config.ACCESS_CODE),
             "limits": {"max_input_chars": MAX_INPUT_CHARS, "max_history_messages": MAX_HISTORY_MESSAGES, "max_tool_steps": MAX_TOOL_ITERATIONS}}
 
 

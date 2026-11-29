@@ -5,7 +5,7 @@ from datetime import timedelta
 
 from fastapi import APIRouter, HTTPException
 
-from ..config import strategy
+from ..config import strategy, today_iso
 from ..database import db, next_id, one, rows, set_meta
 from ..schemas import models as S
 from ..services import analytics as A
@@ -236,7 +236,7 @@ def opp_detail(oid: str):
 
 
 def _log_stage(c, oid, stage, date_, note):
-    c.execute("INSERT INTO a_stage_history (opportunity_id, stage, entered_date, note, logged_at) VALUES (?,?,?,?,datetime('now'))", (oid, stage, date_, note))
+    c.execute("INSERT INTO a_stage_history (opportunity_id, stage, entered_date, note, logged_at) VALUES (?,?,?,?,?)", (oid, stage, date_, note, today_iso()))
 
 
 def _apply_stage(c, opp: dict, new_stage: str, note: str | None, signed_value: float | None = None) -> dict:
@@ -487,7 +487,7 @@ def _receipt_checks(c, payment, amount, receipt_date, exclude=None):
     rd = A.d(receipt_date)
     if rd > ctx_asof:
         raise HTTPException(422, f"Receipt date {receipt_date} is after the as-of date {ctx_asof}; receipts cannot be recorded in the future.")
-    got = one(c, "SELECT COALESCE(SUM(amount),0) s FROM a_receipts WHERE payment_id=? AND id IS NOT ?", (payment["id"], exclude))["s"]
+    got = one(c, "SELECT COALESCE(SUM(amount),0) s FROM a_receipts WHERE payment_id=? AND id IS DISTINCT FROM ?", (payment["id"], exclude))["s"]
     if got + amount > payment["scheduled_amount"] + 0.5:
         raise HTTPException(422, f"Receipts (₹{A.inr(got + amount)}) would exceed the scheduled amount (₹{A.inr(payment['scheduled_amount'])})")
 

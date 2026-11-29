@@ -18,3 +18,6 @@ Scale / Change / Stop come straight from the thresholds. *Collect more data* cov
 
 ## AI copilot
 The Ask AI copilot (Gemini, function calling) answers only from read-only tools that wrap the same analytics, forecasting, experiment, recommendation, historical and planner services used by the dashboards. It never writes data; tasks are proposed and saved only after the user confirms. Historical (workbook) facts, simulated-campaign facts, forecasts and hypothetical scenarios are labelled separately, and historical confirmed value is never described as cash received. Rule-based Performance Insights remain separate and are not labelled AI. Full architecture, tool list, security measures and limitations: README → *AI Growth Copilot*.
+
+## Database and deployment
+SQLite is used locally and in tests; Supabase PostgreSQL in production (`DATABASE_URL`). Both produce identical analytics (verified on 48 endpoint/tool outputs). SQL is portable (ISO text dates, 0/1 flags, `DOUBLE PRECISION` money); migration is idempotent and verified row-by-row. On a public deployment `ACCESS_CODE` protects every write endpoint and the AI copilot; dashboards stay readable. Details: README → *Database* and *Deployment*.

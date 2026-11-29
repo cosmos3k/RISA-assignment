@@ -18,7 +18,8 @@ COPY data/raw data/raw
 COPY data/config data/config
 COPY scripts/ scripts/
 COPY --from=web /web/dist frontend/dist
-# Persistent SQLite lives here; mount a Railway Volume at /app/storage
+# Database: set DATABASE_URL (Supabase PostgreSQL) in the host's environment for persistent storage (Render Free has an ephemeral disk).
+# Without DATABASE_URL the app falls back to SQLite at /app/storage (only persistent if a volume is mounted there).
 RUN mkdir -p /app/storage
 EXPOSE 8000
 # Startup is idempotent: creates tables, imports the workbook once, seeds the demo once. Never resets existing data.

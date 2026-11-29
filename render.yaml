@@ -1,0 +1,22 @@
+# Render Blueprint (optional). The service can also be created manually: New -> Web Service -> Docker, same settings.
+services:
+  - type: web
+    name: risa-assignment
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      # --- secrets: set these in the Render dashboard (Environment tab); values are never stored in git ---
+      - key: DATABASE_URL          # Supabase "Transaction pooler" URI, password without [ ] brackets
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: ACCESS_CODE           # evaluator code: protects every write endpoint and the AI copilot
+        sync: false
+      # --- optional ---
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash
+      - key: GEMINI_FALLBACK_MODEL
+        value: gemini-3.5-flash-lite,gemini-3.1-flash-lite

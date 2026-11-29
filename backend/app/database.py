@@ -1,9 +1,23 @@
-"""SQLite persistence. Historical tables (h_*) are imported once and treated as immutable.
-Active-campaign tables (a_*) are editable and never touched by the historical importer."""
+"""Database layer. SQLite is the local default; setting DATABASE_URL switches to PostgreSQL (Supabase).
+
+Both back-ends expose the same tiny interface used by the whole app:
+    with db() as conn: conn.execute(sql, params) / conn.executemany(...) ; rows(conn, sql, params) ; one(conn, ...)
+SQL is written once with '?' placeholders; the PostgreSQL wrapper translates them to %s.
+Every committed write bumps a data-version counter so cached table snapshots (cached_rows) are never stale.
+"""
+import os
+import re
 import sqlite3
+import threading
 from contextlib import contextmanager
 
-from .config import DB_PATH
+import pandas as pd
+
+from . import config
+from .config import DATABASE_URL, DB_PATH, PG_SCHEMA
+
+IS_PG = bool(DATABASE_URL)
+BACKEND = "postgresql" if IS_PG else "sqlite"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
@@ -60,14 +74,159 @@ CREATE TABLE IF NOT EXISTS a_expenditures (id TEXT PRIMARY KEY, campaign_id TEXT
 CREATE TABLE IF NOT EXISTS a_scenarios (id TEXT PRIMARY KEY, name TEXT NOT NULL, inputs TEXT NOT NULL, results TEXT, created_at TEXT);
 """
 
+# --------------------------------------------------------------------------- data-version counter (cache invalidation)
+_version = 0
+_vlock = threading.Lock()
+_WRITE = re.compile(r"^\s*(insert|update|delete|alter|truncate|create|drop)\b", re.I)
 
-def connect() -> sqlite3.Connection:
+
+def data_version() -> int:
+    return _version
+
+
+def bump_version() -> None:
+    global _version
+    with _vlock:
+        _version += 1
+
+
+# --------------------------------------------------------------------------- row type usable with both name and index access
+class Row(dict):
+    """dict row that also supports row[0] (like sqlite3.Row) so existing code works unchanged on PostgreSQL."""
+    __slots__ = ()
+
+    def __getitem__(self, k):
+        if isinstance(k, int):
+            return list(self.values())[k]
+        return dict.__getitem__(self, k)
+
+
+def _row_factory(cursor):
+    names = [c.name for c in (cursor.description or [])]
+    return lambda values: Row(zip(names, values))
+
+
+# --------------------------------------------------------------------------- SQLite
+class SQLiteConn:
+    is_pg = False
+
+    def __init__(self, raw):
+        self.raw, self.dirty = raw, False
+
+    def execute(self, sql, params=()):
+        if _WRITE.match(sql):
+            self.dirty = True
+        return self.raw.execute(sql, params)
+
+    def executemany(self, sql, seq):
+        self.dirty = True
+        return self.raw.executemany(sql, seq)
+
+    def commit(self):
+        self.raw.commit()
+        if self.dirty:
+            bump_version()
+            self.dirty = False
+
+    def rollback(self):
+        self.raw.rollback()
+        self.dirty = False
+
+    def close(self):
+        self.raw.close()
+
+
+# --------------------------------------------------------------------------- PostgreSQL
+_pool = None
+_plock = threading.Lock()
+
+
+def _conninfo() -> str:
+    url = DATABASE_URL
+    if "sslmode=" not in url and not re.search(r"@(localhost|127\.0\.0\.1)(:|/)", url):
+        url += ("&" if "?" in url else "?") + "sslmode=require"  # Supabase requires TLS
+    return url
+
+
+def _get_pool():
+    global _pool
+    with _plock:
+        if _pool is None:
+            from psycopg_pool import ConnectionPool
+            _pool = ConnectionPool(conninfo=_conninfo(), min_size=1, max_size=int(os.environ.get("PG_POOL_MAX", "5")), open=False, name="sponsoros", timeout=30,
+                                   kwargs={"prepare_threshold": None, "row_factory": _row_factory, "connect_timeout": 15},  # no prepared statements: pooler-safe
+                                   check=ConnectionPool.check_connection)
+            _pool.open(wait=True, timeout=45)
+    return _pool
+
+
+def _translate(sql: str, params):
+    if params is None or (isinstance(params, (tuple, list)) and len(params) == 0):
+        return sql, None
+    return sql.replace("%", "%%").replace("?", "%s"), params
+
+
+class PGConn:
+    is_pg = True
+
+    def __init__(self, raw):
+        self.raw, self.dirty = raw, False
+
+    def execute(self, sql, params=()):
+        if _WRITE.match(sql):
+            self.dirty = True
+        q, p = _translate(sql, params)
+        cur = self.raw.cursor()
+        cur.execute(q, p)
+        return cur
+
+    def executemany(self, sql, seq):
+        self.dirty = True
+        q, _ = _translate(sql, (1,))
+        cur = self.raw.cursor()
+        cur.executemany(q, list(seq))
+        return cur
+
+    def commit(self):
+        self.raw.commit()
+        if self.dirty:
+            bump_version()
+            self.dirty = False
+
+    def rollback(self):
+        self.raw.rollback()
+        self.dirty = False
+
+    def close(self):
+        try:
+            self.raw.rollback()
+        finally:
+            _get_pool().putconn(self.raw)
+
+
+def close_pool() -> None:
+    """Close PostgreSQL pool threads cleanly (application shutdown / tests)."""
+    global _pool
+    with _plock:
+        if _pool is not None:
+            _pool.close()
+            _pool = None
+
+
+def connect():
+    if IS_PG:
+        raw = _get_pool().getconn()
+        conn = PGConn(raw)
+        if PG_SCHEMA:  # optional schema isolation (tests); transaction-local so it is safe behind a transaction pooler
+            raw.execute(f'CREATE SCHEMA IF NOT EXISTS "{PG_SCHEMA}"')
+            raw.execute("SELECT set_config('search_path', %s, true)", (PG_SCHEMA,))
+        return conn
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH, timeout=30)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys=OFF")
-    conn.execute("PRAGMA journal_mode=WAL")
-    return conn
+    raw = sqlite3.connect(DB_PATH, timeout=30)
+    raw.row_factory = sqlite3.Row
+    raw.execute("PRAGMA foreign_keys=OFF")
+    raw.execute("PRAGMA journal_mode=WAL")
+    return SQLiteConn(raw)
 
 
 @contextmanager
@@ -83,11 +242,30 @@ def db():
         conn.close()
 
 
+def _ddl_statements() -> list[str]:
+    text = re.sub(r"--[^\n]*", "", SCHEMA)
+    if IS_PG:
+        text = text.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY")
+        text = re.sub(r"\bREAL\b", "DOUBLE PRECISION", text)  # PostgreSQL REAL is 4-byte; keep full precision
+    return [s.strip() for s in text.split(";") if s.strip()]
+
+
 def init_schema():
+    """Idempotent (CREATE TABLE IF NOT EXISTS)."""
     with db() as c:
-        c.executescript(SCHEMA)
+        for stmt in _ddl_statements():
+            c.execute(stmt)
 
 
+def ping() -> bool:
+    try:
+        with db() as c:
+            return c.execute("SELECT 1").fetchone()[0] == 1
+    except Exception:
+        return False
+
+
+# --------------------------------------------------------------------------- helpers used across the app
 def rows(conn, sql, params=()):
     return [dict(r) for r in conn.execute(sql, params).fetchall()]
 
@@ -95,6 +273,43 @@ def rows(conn, sql, params=()):
 def one(conn, sql, params=()):
     r = conn.execute(sql, params).fetchone()
     return dict(r) if r else None
+
+
+_cache: dict = {}
+_clock = threading.Lock()
+
+
+def cached_rows(conn, sql, params=()):
+    """rows() with a snapshot cache valid until ANY committed write (data_version changes). Returns fresh dict copies.
+    Removes dozens of round-trips per request when the database is remote (Supabase)."""
+    key = (sql, tuple(params))
+    with _clock:
+        hit = _cache.get(key)
+        if hit and hit[0] == _version:
+            return [dict(r) for r in hit[1]]
+    data = rows(conn, sql, params)
+    with _clock:
+        if len(_cache) > 300:
+            _cache.clear()
+        _cache[key] = (_version, data)
+    return [dict(r) for r in data]
+
+
+def read_df(conn, sql, params=()) -> pd.DataFrame:
+    """pandas DataFrame from a query (works on both back-ends; keeps column names for empty results). Snapshot-cached."""
+    key = ("df", sql, tuple(params))
+    with _clock:
+        hit = _cache.get(key)
+        if hit and hit[0] == _version:
+            return hit[1].copy()
+    cur = conn.execute(sql, params)
+    names = [d[0] for d in cur.description]
+    df = pd.DataFrame([list(r.values()) if isinstance(r, dict) else list(r) for r in cur.fetchall()], columns=names)
+    with _clock:
+        if len(_cache) > 300:
+            _cache.clear()
+        _cache[key] = (_version, df)
+    return df.copy()
 
 
 def get_meta(conn, key, default=None):
@@ -116,3 +331,24 @@ def next_id(conn, table, prefix, width=4):
         except ValueError:
             pass
     return f"{prefix}-{n + 1:0{width}d}"
+
+
+def columns(conn, table: str) -> list[str]:
+    if IS_PG:
+        r = conn.execute("SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ? ORDER BY ordinal_position", (table,)).fetchall()
+        return [x["column_name"] for x in r]
+    return [r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()]
+
+
+def table_names(conn) -> list[str]:
+    if IS_PG:
+        return [r["table_name"] for r in conn.execute("SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() AND table_type='BASE TABLE' ORDER BY 1").fetchall()]
+    return [r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY 1").fetchall()]
+
+
+def reset_identity(conn, table: str) -> None:
+    """Restart the auto-increment counter of an (empty) table."""
+    if IS_PG:
+        conn.execute(f"ALTER TABLE {table} ALTER COLUMN id RESTART WITH 1")
+    else:
+        conn.execute("DELETE FROM sqlite_sequence WHERE name=?", (table,))

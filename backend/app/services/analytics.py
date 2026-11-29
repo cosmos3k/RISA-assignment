@@ -6,7 +6,7 @@ import json
 from datetime import date, timedelta
 
 from ..config import campaign_start, default_as_of, festival_start, strategy
-from ..database import get_meta, rows, set_meta
+from ..database import cached_rows, get_meta, rows, set_meta
 
 STAGE_ORDER = {"prospecting": 0, "contacted": 1, "discovery": 2, "proposal_sent": 3, "negotiating": 4, "signed": 5}
 OPEN_STAGES = ["prospecting", "contacted", "discovery", "proposal_sent", "negotiating"]
@@ -83,7 +83,7 @@ class Ctx:
         self.case = case or self.settings["target_case"]
         self.festival = festival_start()
         self.cstart = campaign_start()
-        q = lambda sql: rows(conn, sql)
+        q = lambda sql: cached_rows(conn, sql)  # snapshot-cached until the next committed write (fewer DB round-trips)
         self.team = {t["id"]: t for t in q("SELECT * FROM a_team")}
         self.campaigns = q("SELECT * FROM a_campaigns ORDER BY COALESCE(rank, 99), id")
         self.camp = {c["id"]: c for c in self.campaigns}

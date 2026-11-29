@@ -110,7 +110,7 @@ export default function Methodology() {
           <li>Historical data is synthetic (fictional brands) and has no payment/receipt records; historical funnel stages mix brand- and opportunity-level counts.</li>
           <li>Active-campaign data is a simulation; stage probabilities, collection curve, minimum sample sizes and qualification bands are planning assumptions.</li>
           <li>"Performance Insights" recommendations are deterministic rules, not AI. The separate <b>Ask AI</b> copilot (Google Gemini) only answers from tool calls into live SponsorOS data; it can mis-summarize, so check the evidence chips. It runs on a free-tier API key, so answers can be slow or briefly unavailable when Google is busy.</li>
-          <li>Single-user, no authentication. SQLite requires a persistent filesystem when deployed.</li>
+          <li>No user accounts: one shared evaluator access code protects every change and the AI on a public deployment (dashboards stay readable). Production data lives in Supabase PostgreSQL; free tiers sleep or pause when idle.</li>
         </ul>
       </Card>
       <Card title="10 · The AI Growth Copilot (Ask AI)">

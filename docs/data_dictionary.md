@@ -24,3 +24,6 @@ Stable IDs: `OPP-0001`, `PAY-0001`, `RCP-0001`, `TSK-0001`, `SPN-0001`, `CMP-01`
 * Revenue: a_payments, a_receipts, a_agencies, a_commission_payments, a_inkind, a_planned_expenses, a_scenarios
 * Action Center: a_tasks (+ insights computed on read)
 * Historical Analysis: h_* only
+
+## Storage
+The same 31 tables exist in SQLite (local) and PostgreSQL (production). Types: `TEXT` (IDs, ISO dates/timestamps), `INTEGER` (flags 0/1, counts, ranks), `REAL`/`DOUBLE PRECISION` (rupee amounts). `a_stage_history.id` is the only auto-increment column. The `meta` table stores settings and the one-time flags `historical_imported` and `active_seeded`.

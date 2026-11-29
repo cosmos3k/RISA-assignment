@@ -6,8 +6,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .api import active, copilot, historical, planner
+from .api import access, active, copilot, historical, planner
 from .config import FRONTEND_DIST, strategy
+from . import database
 from .database import db, init_schema, rows
 from .services import historical as H
 from .services import seed
@@ -16,6 +17,7 @@ from .services import seed
 async def lifespan(_app):
     _startup()
     yield
+    database.close_pool()
 
 
 app = FastAPI(title="SponsorOS API", version="1.0", lifespan=lifespan,
@@ -31,6 +33,8 @@ def _startup():
         seed.seed_active(c, reset=False)
 
 
+app.middleware("http")(access.write_guard)
+app.include_router(access.router)
 app.include_router(active.router)
 app.include_router(historical.router)
 app.include_router(planner.router)
@@ -39,7 +43,9 @@ app.include_router(copilot.router)
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok"}
+    """Reports which database back-end is active (never the connection details) and whether it answers."""
+    ok = database.ping()
+    return {"status": "ok" if ok else "degraded", "database": database.BACKEND, "database_ok": ok}
 
 
 @app.get("/api/config")

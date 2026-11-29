@@ -1,6 +1,7 @@
 # SponsorOS — 3-minute interview demo
 
-Open the app (locally `./start.sh` → http://localhost:8000, or your Railway URL). It opens on **Overview**, at simulated **Day 35 of 90**.
+Open the app (locally `./start.sh` → http://localhost:8000, or your Render URL: https://risa-assignment.onrender.com — open it a minute early, because Render Free sleeps when idle). It opens on **Overview**, at simulated **Day 35 of 90**.
+If the page shows a **Read-only · enter access code** badge (top-right), click it and enter the evaluator access code once; dashboards are readable without it, but editing and **Ask AI** need it.
 Tip: if you want a clean demo state, go to *Data & Methodology → Reset simulated demo workspace* first.
 
 | # | Where to click | What to show | What to say (plain language) | Business outcome |

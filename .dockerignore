@@ -10,3 +10,12 @@ docs
 *.zip
 .env
 .env.*
+backups
+*.dump
+*.sql
+*.sql.gz
+.pgpass
+pg_service.conf
+*.db
+*.db-wal
+*.db-shm

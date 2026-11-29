@@ -8,7 +8,7 @@ import random
 from datetime import timedelta
 
 from ..config import campaign_start, default_as_of, strategy, today_iso
-from ..database import get_meta, rows, set_meta
+from ..database import get_meta, reset_identity, rows, set_meta
 
 ACTIVE_TABLES = ["a_team", "a_campaigns", "a_sponsors", "a_contacts", "a_interactions", "a_opportunities", "a_stage_history", "a_payments",
                  "a_receipts", "a_agencies", "a_talent", "a_commission_payments", "a_planned_expenses", "a_inkind", "a_experiments",
@@ -31,7 +31,7 @@ LAST = ["Sharma", "Iyer", "Patil", "Menon", "Bhatt", "Kapoor", "Joshi", "Chawla"
 def reset_active(conn):
     for t in ACTIVE_TABLES:
         conn.execute(f"DELETE FROM {t}")
-    conn.execute("DELETE FROM sqlite_sequence WHERE name='a_stage_history'")
+    reset_identity(conn, "a_stage_history")
     conn.execute("DELETE FROM meta WHERE key IN ('active_seeded','as_of_date','target_case','commission_default_rate','stage_probabilities')")
 
 

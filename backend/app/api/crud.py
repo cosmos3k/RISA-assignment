@@ -1,11 +1,11 @@
-"""Tiny generic SQLite helpers (column whitelisting via PRAGMA, stable prefixed IDs)."""
+"""Tiny generic DB helpers (column whitelisting from the live schema, stable prefixed IDs). Works on SQLite and PostgreSQL."""
 from fastapi import HTTPException
 
-from ..database import next_id, one
+from ..database import columns as _columns, next_id, one
 
 
 def columns(conn, table):
-    return [r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()]
+    return _columns(conn, table)
 
 
 def insert(conn, table, data: dict):

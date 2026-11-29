@@ -26,7 +26,8 @@ Requirements: Python 3.10+, Node 18+ (https://nodejs.org).
 ```bash
 ./start.sh            # http://localhost:8000  (creates .venv, installs, builds UI, imports data, seeds demo)
 ./start.sh --dev      # API :8000 + Vite dev server :5173
-python -m pytest tests -k 'not live'   # 72 tests, no network needed
+python -m pytest tests -k 'not live'   # 92 tests on SQLite (6 PostgreSQL-only tests skip), no network needed
+SPONSOROS_TEST_DATABASE_URL=postgresql://... python -m pytest tests -k 'not live'   # all 98 on PostgreSQL (isolated schema)
 python -m pytest tests/test_copilot_live.py -s   # 14 live Gemini tests (needs GEMINI_API_KEY in .env)
 ```
 Startup is idempotent and never resets your edits. `NODE_BIN_DIR=/path/to/node/bin ./start.sh` if Node is not on PATH. Reset the simulated workspace explicitly via *Data & Methodology* or `python scripts/seed_demo.py --reset`.
@@ -37,7 +38,7 @@ backend/app/{api,schemas,services}   FastAPI; services: analytics, forecasting, 
 frontend/src/{components,pages,services,hooks,types,utils,styles}   React + TS + Vite + Tailwind + Recharts
 data/raw/Sponsor Dataset.xlsx        original workbook (unchanged)
 data/config/strategy.json            ALL strategy parameters (single source)
-data/database/                       SQLite (git-ignored; regenerated)
+data/database/                       local SQLite file (git-ignored; regenerated). Production uses Supabase PostgreSQL via DATABASE_URL
 docs/ scripts/ tests/ start.sh
 ```
 
@@ -50,7 +51,7 @@ Browser (Ask AI panel) ──▶ FastAPI /api/copilot/chat ──▶ Gemini (gem
                                    ▲                          │ asks for tools (function calling, max 6 steps)
                                    └── read-only tools ◀──────┘   e.g. get_overview, get_strategies, run_scenario
                                         └─ reuse analytics / forecasting / experiments / recommendations / planner services
-Task proposals ──▶ confirmation card in the browser ──▶ POST /api/copilot/tasks/confirm ──▶ existing task API (SQLite)
+Task proposals ──▶ confirmation card in the browser ──▶ POST /api/copilot/tasks/confirm ──▶ existing task API (database)
 ```
 
 **Tools (all read-only, arguments validated):** `get_overview`, `get_funnel`, `get_strategies`, `get_experiments`, `get_sponsors`, `get_prospect_directory`, `get_payments`, `get_agencies`, `get_tasks`, `get_forecast`, `get_budget`, `get_inkind`, `get_insights`, `get_historical`, `run_scenario` (Revenue Planner model), `forecast_what_if` (live-forecast what-if). Plus `propose_task`, which only creates a *proposal*.
@@ -61,7 +62,7 @@ Task proposals ──▶ confirmation card in the browser ──▶ POST /api/co
 
 **Task confirmation workflow.** (1) The model may call `propose_task` only if your message asks for a task or agrees to one (also enforced in code). (2) The server stores a one-time proposal and returns an editable card (title, description, owner, priority, deadline, strategy/sponsor, reason). (3) Nothing is saved until you press **Confirm & create task**; **Cancel** discards it. (4) Duplicates of open tasks or pending proposals are rejected. The confirm endpoint accepts only a proposal id the server issued.
 
-**Security and reliability.** API key only in backend environment (`.env` locally, Railway Variables in production; never in the frontend bundle, GitHub or the ZIP). No SQL/shell access for the model; tool arguments are type/range/enum checked and unknown arguments rejected; contact names/emails are never sent; record text is treated as untrusted data (prompt-injection tested); per-client rate limit (10/min, 150/day); 1,200-character input cap; 20 s API timeout with a 75 s overall budget; bounded tool loop; automatic fallback models with a 2-minute cooldown for a busy model; friendly messages for missing key, invalid key, quota exhaustion and outages. Optional `COPILOT_ACCESS_CODE` protects chat and task-confirm endpoints for hosted demos. If Gemini is unavailable the rest of SponsorOS works unchanged.
+**Security and reliability.** API key only in backend environment (`.env` locally, Render environment variables in production; never in the frontend bundle, GitHub or the ZIP). No SQL/shell access for the model; tool arguments are type/range/enum checked and unknown arguments rejected; contact names/emails are never sent; record text is treated as untrusted data (prompt-injection tested); per-client rate limit (10/min, 150/day); 1,200-character input cap; 20 s API timeout with a 75 s overall budget; bounded tool loop; automatic fallback models with a 2-minute cooldown for a busy model; friendly messages for missing key, invalid key, quota exhaustion and outages. Optional `COPILOT_ACCESS_CODE` protects chat and task-confirm endpoints for hosted demos. If Gemini is unavailable the rest of SponsorOS works unchanged.
 
 **Configuration (environment variables).**
 
@@ -70,8 +71,32 @@ Task proposals ──▶ confirmation card in the browser ──▶ POST /api/co
 | `GEMINI_API_KEY` | for AI | Google AI Studio key (free tier is sufficient; do not enable billing) |
 | `GEMINI_MODEL` | no (default `gemini-3.5-flash`) | primary model; must support function calling |
 | `GEMINI_FALLBACK_MODEL` | no (default `gemini-3.5-flash-lite,gemini-3.1-flash-lite`) | comma-separated fallbacks |
-| `COPILOT_ACCESS_CODE` | no | if set, the AI panel asks for this code (share only with evaluators) |
-| `SPONSOROS_DB` | Railway: `/app/storage/sponsoros.db` | SQLite location (persistent volume) |
+| `ACCESS_CODE` | recommended on a public URL | evaluator access code: required for every write and for Ask AI (dashboards stay readable). `COPILOT_ACCESS_CODE` still works as an alias |
+| `DATABASE_URL` | production | Supabase PostgreSQL URI. Empty = local SQLite |
+| `SPONSOROS_DB` | no | SQLite file path (local development only) |
+
+## Database: SQLite locally, Supabase PostgreSQL in production
+
+One code base, two back-ends, chosen by `DATABASE_URL`:
+
+| | Local development / tests | Production (Render) |
+|---|---|---|
+| `DATABASE_URL` | empty | Supabase **Transaction pooler** URI |
+| Engine | SQLite file `data/database/sponsoros.db` | PostgreSQL 15+ (Supabase Free) |
+| Why | zero setup | Render Free has an **ephemeral disk** — SQLite there is wiped on every restart, redeploy and idle sleep. PostgreSQL keeps the data. |
+
+How it works (`backend/app/database.py`): SQL is written once with `?` placeholders; a thin wrapper translates it for PostgreSQL (`%s`), uses a small connection pool, disables prepared statements (pooler-safe) and forces TLS. Schema DDL differs only in `REAL`→`DOUBLE PRECISION` and the identity column. Dates stay ISO text and flags stay 0/1, so every calculation is identical on both engines. Startup is idempotent: tables are created if missing, the workbook is imported once and the demo is seeded once (flags are stored in the `meta` table) — restarts never duplicate or reset records. Because the database is remote, table snapshots are cached in memory and invalidated on every committed write.
+
+**Moving data from SQLite to PostgreSQL** (`scripts/migrate_sqlite_to_postgres.py`): reads the SQLite file read-only; creates tables; copies all 31 tables in one transaction; verifies row-by-row. Repeat runs are a no-op ("already migrated"), different existing data is never overwritten without `--force`.
+```
+.venv/bin/python scripts/check_database_url.py          # safe diagnosis of DATABASE_URL (prints no credentials)
+.venv/bin/python scripts/migrate_sqlite_to_postgres.py  # copy + verify (source: data/database/sponsoros.db)
+.venv/bin/python scripts/compare_backends.py --sqlite data/database/sponsoros.db --pg-url "$DATABASE_URL"   # SQLite vs PostgreSQL analytics must be IDENTICAL
+```
+Fixing a bad `DATABASE_URL` — two common mistakes: (1) Supabase shows the password as `[YOUR-PASSWORD]`; the **brackets are only a placeholder marker and must be deleted** (the app refuses to start with brackets and says why); (2) the password itself must be the real database password (Project Settings → Database → *Reset database password*; use letters and digits, or percent-encode special characters). Use *Connect → Transaction pooler* (port 6543).
+
+### Write protection on the public URL
+Anyone may browse every dashboard. When `ACCESS_CODE` is set on the server, **every write** (POST/PUT/PATCH/DELETE — deals, payments, tasks, budgets, scenarios, reset) and **Ask AI** require the header `X-Access-Code`. In the app, a badge "Read-only · enter access code" opens a dialog; the code is entered once per browser. Pure calculators that store nothing (`/api/planner/calc`) are exempt; writes are rate-limited per IP; reset still requires typing `RESET`. Without `ACCESS_CODE` (local development) nothing is restricted.
 
 ## Data and method
 See `docs/methodology.md`, `docs/data_dictionary.md` and the in-app Methodology page. Highlights:
@@ -84,7 +109,7 @@ See `docs/methodology.md`, `docs/data_dictionary.md` and the in-app Methodology 
 * **Historical vs simulated:** separate tables, never combined; all active rows flagged simulated; a few historical brand names reused with source reference.
 
 ## Tests executed
-* `pytest tests -k 'not live'` → **72 passed** (isolated temp DB): historical counts/benchmarks/no leakage/no invented cash; deal → signed updates funnel; ₹50,000 verified receipt updates cash, receivables, strategy cash, commission, target %; persistence and idempotent restart; in-kind separation; aggregator 1 qualified → Stop, 5 → Scale; insight → task → complete; planner base/stretch exact; zero-denominator safety; deployment regressions; **copilot (fake Gemini)**: tools read-only and validated, no contact data, task proposal/confirm/cancel/duplicate rules, tool-loop bound, missing key, quota and overload fallback, rate limit, access code, no key in frontend or tracked files.
+* `pytest tests -k 'not live'` → **92 passed + 6 PostgreSQL-only skipped on SQLite; 98 passed on PostgreSQL 16** (the same suite, isolated schema) (isolated temp DB): historical counts/benchmarks/no leakage/no invented cash; deal → signed updates funnel; ₹50,000 verified receipt updates cash, receivables, strategy cash, commission, target %; persistence and idempotent restart; in-kind separation; aggregator 1 qualified → Stop, 5 → Scale; insight → task → complete; planner base/stretch exact; zero-denominator safety; deployment regressions; **database/protection**: dual-dialect layer, malformed `DATABASE_URL` rejected without leaking it, every write endpoint blocked without the access code, reads open, health reports the active database; **PostgreSQL integration**: migration copies all 31 tables and verifies, repeat migration is a no-op, refuses to overwrite different data, SQLite-vs-PostgreSQL analytics identical (48 endpoint/tool results), three simulated restarts keep data without re-seeding, first boot of an empty database bootstraps once; **copilot (fake Gemini)**: tools read-only and validated, no contact data, task proposal/confirm/cancel/duplicate rules, tool-loop bound, missing key, quota and overload fallback, rate limit, access code, no key in frontend or tracked files.
 * `pytest tests/test_copilot_live.py` → **14 passed** against the real Gemini API (18 questions): current cash (₹2.90L), forecast gap (₹5.93L), five-strategy comparison, agency diagnosis (Sponsorly India: 1 qualified → Stop), prioritization from records, what-if (+20% deal size → ₹33.66L; deals needed for stretch at 70% collection), historical question without invented receipts, multi-turn follow-ups, unfamiliar question (longest-stalled deal), updated cash (₹3.40L) after a new payment, task proposed-not-created → confirmed → persisted, cancelled → nothing created, duplicate prevention, prompt-injection in a record field ignored, prospect prioritization.
 * Frontend: `tsc --noEmit` and `vite build` succeed.
 * Browser: headless Google Chrome (Playwright) loaded all 7 pages with no JavaScript errors or failed requests, and ran 19 click-through checks (strategy drill-down, deal editor, recommendation → confirmed task → completed, ₹50,000 receipt → Overview ₹2.90L → ₹3.40L, planner ₹28.05L / ₹47.25L, sponsor drawer, stage edit → funnel, history) on a copy of the database; data persisted across a server restart.
@@ -93,15 +118,32 @@ See `docs/methodology.md`, `docs/data_dictionary.md` and the in-app Methodology 
 Root cause: the local server process had been stopped (it was killed while simulating the Railway container) and not restarted, so the already-loaded page could not reach `/api`. The frontend always uses same-origin relative `/api/...` URLs (no hardcoded host), so no code change was needed for routing. Fixes: a server-down banner with Retry, clearer error text, `index.html` served with `no-cache` so a stale build is never shown, and regression tests.
 
 ## Tools used
-Claude Code (implementation assistant), Google Gemini API via the official `google-genai` SDK (free tier; model `gemini-3.5-flash` with flash-lite fallbacks), FastAPI, SQLite, pandas/openpyxl, python-dotenv, React, TypeScript, Vite, Tailwind CSS, Recharts, Lucide. No paid services are enabled; the only credential is a free Gemini API key, kept in `.env` locally and in Railway Variables in production.
+Claude Code (implementation assistant), Google Gemini API via the official `google-genai` SDK (free tier; model `gemini-3.5-flash` with flash-lite fallbacks), FastAPI, SQLite (local) and Supabase PostgreSQL via psycopg (production), pandas/openpyxl, python-dotenv, React, TypeScript, Vite, Tailwind CSS, Recharts, Lucide. No paid services are enabled; the credentials are a free Gemini API key, the Supabase database URL and the evaluator access code, kept in `.env` locally and in Render environment variables in production (never in git).
 
 ## Known limitations
-Synthetic historical data without receipts; simulated active data; planning assumptions (probabilities, collection curve, sample sizes, score bands); no authentication; single user; deprioritized-channel claim is association not causation; browser checks were scripted locally, not part of the pytest suite. **AI copilot:** answers come from a free-tier Gemini key — latency varies (about 3–15 s typical, occasionally longer when Google is busy), the model can occasionally mis-summarize or misread a question (check the evidence chips), it only knows what its 16 tools expose, quota is limited, and the AI cannot change any record. Live tests use the real API and may fail transiently when Google is overloaded.
+Synthetic historical data without receipts; simulated active data; planning assumptions (probabilities, collection curve, sample sizes, score bands); no user accounts (one shared evaluator access code protects writes and the AI on public deployments); single shared workspace; deprioritized-channel claim is association not causation; browser checks were scripted locally, not part of the pytest suite. **AI copilot:** answers come from a free-tier Gemini key — latency varies (about 3–15 s typical, occasionally longer when Google is busy), the model can occasionally mis-summarize or misread a question (check the evidence chips), it only knows what its 16 tools expose, quota is limited, and the AI cannot change any record. Live tests use the real API and may fail transiently when Google is overloaded.
 
-## Deployment
-**Railway variables:** `GEMINI_API_KEY` (required for AI), `GEMINI_MODEL=gemini-3.5-flash` (optional), `GEMINI_FALLBACK_MODEL` (optional), `COPILOT_ACCESS_CODE` (optional, recommended for a public link), `SPONSOROS_DB=/app/storage/sponsoros.db` (optional; Dockerfile default). Mount a Volume at `/app/storage`. The copilot is served from the same public URL (`/api/copilot/*`).
+## Deployment (Render Free + Supabase PostgreSQL)
 
-The app is a single FastAPI process serving the built UI; SQLite needs a **persistent disk/volume** (set `SPONSOROS_DB`). Suitable: Render/Railway/Fly.io with a mounted volume, or any VM (`./start.sh`). **Not suitable:** Vercel/serverless (ephemeral filesystem would lose edits) unless the DB is migrated to a hosted database (e.g. Postgres/Supabase). A static frontend alone cannot persist changes.
+1. **Supabase** → create a project → Project Settings → Database → set/reset the database password (letters and digits) → **Connect → Transaction pooler** → copy the URI and replace `[YOUR-PASSWORD]` **including the brackets** with the password.
+2. **Local check + data load** (once): put the URI in `.env` as `DATABASE_URL=...`, then run `scripts/check_database_url.py`, `scripts/migrate_sqlite_to_postgres.py` and `scripts/compare_backends.py` (see *Database* above).
+3. **Render** → your Web Service (runtime Docker, free plan, health check `/api/health`; `render.yaml` documents the settings) → **Environment** → set:
+
+| Variable | Value |
+|---|---|
+| `DATABASE_URL` | the Supabase Transaction-pooler URI (secret) |
+| `GEMINI_API_KEY` | your Gemini key (secret) |
+| `ACCESS_CODE` | a short evaluator code (secret; share only with evaluators) |
+| `GEMINI_MODEL` | optional, default `gemini-3.5-flash` |
+| `GEMINI_FALLBACK_MODEL` | optional, default `gemini-3.5-flash-lite,gemini-3.1-flash-lite` |
+
+   Do **not** set `PORT` (Render injects it). Save → Render redeploys.
+4. **Verify**: `https://<your-app>.onrender.com/api/health` must return `"database":"postgresql","database_ok":true`.
+
+Notes: Render Free sleeps after ~15 minutes idle (the first request then takes up to ~1 minute); Supabase Free pauses a project after ~1 week without activity (press *Restore* in the dashboard). Choose a Render region close to your Supabase region — the app makes many small queries per page. Without `DATABASE_URL` the app silently falls back to SQLite, which on Render Free is **not persistent**; check `/api/health`.
+
+## Remaining limitations of the hosted setup
+Free tiers: cold start after idle (Render), project pause after inactivity (Supabase), 500 MB database cap (data uses < 5 MB), limited Gemini quota. Cross-region latency adds up (~25 queries on a cold page; repeat views use the in-memory snapshot). One server instance only (the snapshot cache and rate limits are per process).
 
 ## Possible next steps for the copilot
 Streaming replies, more tools (e.g. per-sponsor history), saving conversations server-side, and an evaluation set of questions with expected answers.

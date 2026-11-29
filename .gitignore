@@ -24,3 +24,11 @@ data/database/*.sqlite*
 *.log
 # Claude Code local settings
 .claude/settings.local.json
+
+# Database backups / dumps / connection files (never commit)
+backups/
+*.dump
+*.sql
+*.sql.gz
+.pgpass
+pg_service.conf
