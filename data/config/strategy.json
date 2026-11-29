@@ -1,0 +1,202 @@
+{
+  "_readme": "Single source of truth for SponsorOS strategy parameters, transcribed from docs/presentation/3_Page_Slider.pdf. Runtime-live values (thresholds, funnel assumptions, qualification weights, stage probabilities, guardrails, cases) are read on every request. Campaign records (owner, targets, budget, status) are COPIED into the database on first initialization and are then user-editable; later edits to this file do not overwrite them (use POST /api/active/campaigns/sync-from-config to add missing campaigns, or `python scripts/seed_demo.py --reset` to rebuild the demo workspace).",
+  "version": "1.0",
+  "source": "3_Page_Slider.pdf (candidate's finalized tentative strategy); all values are planning assumptions unless stated",
+  "candidate": "Kartik Vaishnav",
+  "institution": "IIT Bombay",
+  "city": "Mumbai",
+  "event_name": "CampusFest Mumbai",
+  "dates": {
+    "campaign_start": "2026-12-01",
+    "campaign_days": 90,
+    "festival_start": "2027-03-01",
+    "default_as_of_day": 35,
+    "note": "Simulated calendar. Campaign Day 1 = campaign_start. Festival opens on festival_start (the day after Day 90); only verified receipts dated before festival_start count toward the primary cash KPI."
+  },
+  "cases": {
+    "base": {
+      "prospects": 240, "conversations": 100, "proposals": 60, "signed_deals": 30,
+      "avg_deal_inr": 110000, "collection_rate": 0.85,
+      "signed_value_inr": 3300000, "target_cash_inr": 2805000, "inkind_savings_inr": 300000
+    },
+    "stretch": {
+      "prospects": 300, "conversations": 135, "proposals": 85, "signed_deals": 42,
+      "avg_deal_inr": 125000, "collection_rate": 0.90,
+      "signed_value_inr": 5250000, "target_cash_inr": 4725000, "inkind_savings_inr": 500000
+    }
+  },
+  "budget": {
+    "direct_total_inr": 150000,
+    "contingency_inr": 30000,
+    "commission_default_rate": 0.125,
+    "commission_range": [0.10, 0.15],
+    "commission_note": "Commission is separate from the direct campaign budget and is calculated on attributable verified cash receipts only."
+  },
+  "team": [
+    {"id": "T01", "name": "Aarav Mehta", "role": "Sponsorship Executive"},
+    {"id": "T02", "name": "Ishita Rao", "role": "Sponsorship Executive"},
+    {"id": "T03", "name": "Rohan Desai", "role": "Sponsorship Executive"},
+    {"id": "T04", "name": "Sana Qureshi", "role": "Sponsorship Executive"},
+    {"id": "T05", "name": "Dev Kulkarni", "role": "Sponsorship Executive"},
+    {"id": "T06", "name": "Meera Nair", "role": "Sponsorship Executive"},
+    {"id": "T07", "name": "Kartik Vaishnav", "role": "Marketing Head"},
+    {"id": "T08", "name": "Priya Shetty", "role": "Finance Coordinator"},
+    {"id": "T09", "name": "Neel Joshi", "role": "Design Support"}
+  ],
+  "packages": [
+    {"key": "title", "name": "Title sponsor", "price_inr": 300000, "note": "Above the historical maximum (Rs 2L); requires validation"},
+    {"key": "presenting", "name": "Presenting sponsor", "price_inr": 200000},
+    {"key": "platinum", "name": "Platinum sponsor", "price_inr": 150000},
+    {"key": "gold", "name": "Gold / Category partner", "price_inr": 100000},
+    {"key": "silver", "name": "Silver / Event partner", "price_inr": 75000, "price_min_inr": 50000, "price_max_inr": 75000},
+    {"key": "inkind", "name": "In-kind / barter partner", "price_inr": 0, "note": "Priced by validated replacement value, not cash"}
+  ],
+  "priority_sectors": ["Banking & FinTech", "Electronics & Technology", "FMCG & Beverages", "Hospitality & Travel", "AI & Software"],
+  "qualification": {
+    "scale": [1, 5],
+    "criteria": [
+      {"key": "alignment", "label": "Audience and brand alignment", "weight": 0.25},
+      {"key": "payment_probability", "label": "Pre-festival payment probability", "weight": 0.25},
+      {"key": "budget_potential", "label": "Sponsorship budget potential", "weight": 0.20},
+      {"key": "accessibility", "label": "Decision-maker accessibility", "weight": 0.15},
+      {"key": "feasibility", "label": "Deliverable feasibility", "weight": 0.10},
+      {"key": "compliance", "label": "Brand reputation and compliance", "weight": 0.05}
+    ],
+    "classification": {"high_min": 75, "medium_min": 50},
+    "classification_note": "Classification bands are additional planning assumptions, not in the slides."
+  },
+  "pipeline_stages": [
+    {"key": "prospecting", "label": "Prospecting", "probability": 0.05, "order": 0},
+    {"key": "contacted", "label": "Contacted", "probability": 0.10, "order": 1},
+    {"key": "discovery", "label": "Conversation / Discovery", "probability": 0.25, "order": 2},
+    {"key": "proposal_sent", "label": "Proposal sent", "probability": 0.45, "order": 3},
+    {"key": "negotiating", "label": "Negotiating", "probability": 0.70, "order": 4},
+    {"key": "signed", "label": "Signed / Confirmed", "probability": 1.00, "order": 5},
+    {"key": "lost", "label": "Lost", "probability": 0.0, "order": -1},
+    {"key": "withdrawn", "label": "Withdrawn", "probability": 0.0, "order": -1}
+  ],
+  "forecast": {
+    "stage_probability_note": "Proposed assumptions, not historical probabilities.",
+    "collection_curve": [[0, 0.0], [20, 0.0], [35, 0.08], [60, 0.50], [89, 1.0]],
+    "collection_curve_note": "Planned cumulative share of the cash target collected by campaign day (slide: invoicing and collection run Days 35-89). Linear interpolation between points."
+  },
+  "campaigns": [
+    {
+      "key": "alumni", "rank": 1, "name": "Alumni & Faculty-Led Introductions", "type": "cash",
+      "objective": "Access corporate decision-makers through trusted alumni and faculty networks.",
+      "base_target_inr": 1000000, "stretch_target_inr": 1500000, "budget_inr": 30000,
+      "resources": "2 sponsorship executives", "owner_id": "T01", "start_day": 1, "end_day": 75,
+      "pilot": "Approach 20 alumni and 5 faculty members during weeks 1-2.",
+      "primary_kpi": "Introduction-to-meeting conversion", "risk": "Irrelevant introductions",
+      "allocation": "double_down", "historical_analogue": "SC02 Warm Partner Introductions (broad warm introductions; not equated with alumni-led)"
+    },
+    {
+      "key": "aggregators", "rank": 2, "name": "Commission-Based Sponsorship Aggregators", "type": "cash",
+      "objective": "Leverage third-party sponsorship intermediaries with established corporate networks.",
+      "base_target_inr": 700000, "stretch_target_inr": 1300000, "budget_inr": 10000,
+      "resources": "1 sponsorship executive", "owner_id": "T03", "start_day": 5, "end_day": 75,
+      "pilot": "Two vetted, non-exclusive agencies.",
+      "primary_kpi": "Net cash after commission", "risk": "Poor-quality leads, duplicate attribution and excessive commission",
+      "allocation": "double_down_after_validation"
+    },
+    {
+      "key": "inkind", "rank": 3, "name": "In-Kind Sponsorship & Cost Substitution", "type": "in_kind",
+      "objective": "Replace genuine planned festival expenditure through barter partnerships.",
+      "base_target_inr": 300000, "stretch_target_inr": 500000, "budget_inr": 20000,
+      "resources": "1 sponsorship executive", "owner_id": "T04", "start_day": 1, "end_day": 60,
+      "pilot": "Barter proposals to ten relevant brands.",
+      "primary_kpi": "Expenditure actually avoided", "risk": "Unusable products, inflated valuations or delayed delivery",
+      "allocation": "test_selectively",
+      "categories": ["Merchandise", "Competition prizes", "Food and beverages", "Accommodation", "Travel", "Electronics", "Software and AI credits"]
+    },
+    {
+      "key": "talent", "rank": 4, "name": "Talent & Creator-Led Brand Partnerships", "type": "cash",
+      "objective": "Leverage confirmed artists, guests and creators to secure event-specific sponsorships through their commercial networks.",
+      "base_target_inr": 600000, "stretch_target_inr": 1100000, "budget_inr": 35000,
+      "resources": "1 sponsorship executive", "owner_id": "T05", "start_day": 10, "end_day": 75,
+      "pilot": "Approach three confirmed guests or creators.",
+      "primary_kpi": "Referral-to-proposal conversion", "risk": "Guest cancellation, poor brand fit and commercial rights conflicts",
+      "allocation": "test_selectively"
+    },
+    {
+      "key": "inbound", "rank": 5, "name": "Inbound Sponsorship Acquisition", "type": "cash",
+      "objective": "Capture high-intent sponsorship enquiries through a dedicated partnership page and rapid qualification.",
+      "base_target_inr": 505000, "stretch_target_inr": 825000, "budget_inr": 25000,
+      "resources": "1 sponsorship executive", "owner_id": "T06", "start_day": 1, "end_day": 80,
+      "pilot": "Partnership page live in week 1; review lead quality during weeks 2-3.",
+      "primary_kpi": "Qualified enquiry-to-meeting conversion", "risk": "Low-intent enquiries and slow follow-up",
+      "allocation": "test_selectively"
+    },
+    {
+      "key": "support", "rank": null, "name": "Supporting Outreach & Contingency", "type": "cash",
+      "objective": "Low-cost supporting channels (cold email, standalone LinkedIn, dormant-lead revival) plus shared contingency. Not one of the five ranked bets; carries no cash target.",
+      "base_target_inr": 0, "stretch_target_inr": 0, "budget_inr": 30000,
+      "resources": "Shared", "owner_id": "T07", "start_day": 1, "end_day": 90,
+      "pilot": "n/a", "primary_kpi": "Opportunities created per rupee", "risk": "Historically 33 opportunities, 0 confirmed",
+      "allocation": "deprioritize"
+    }
+  ],
+  "prioritization": {
+    "criteria": [
+      {"key": "cash_potential", "label": "Cash potential", "weight": 0.40},
+      {"key": "confidence", "label": "Confidence", "weight": 0.25},
+      {"key": "speed", "label": "Speed to realization", "weight": 0.20},
+      {"key": "resource_efficiency", "label": "Resource efficiency", "weight": 0.15}
+    ],
+    "note": "Ranking is managerial judgment informed by historical evidence and execution feasibility. No numerical per-criterion scores are asserted."
+  },
+  "experiments": {
+    "alumni": {
+      "metric": "Introduction-to-meeting conversion", "unit": "ratio", "review_day": 14,
+      "scale_min": 0.50, "change_min": 0.25, "min_sample": 10, "maturity_days": 7,
+      "action": "Expand relevant networks or refine targeting.",
+      "hypothesis": "Trusted alumni and faculty introductions convert to decision-maker meetings at >= 50%.",
+      "validate": ["Relevance of introductions to priority sectors"]
+    },
+    "aggregators": {
+      "metric": "Qualified opportunities per agency within 14 days", "unit": "count", "window_days": 14,
+      "scale_min": 5, "change_min": 2, "min_sample": 1,
+      "max_commission_rate": 0.15,
+      "action": "Expand productive agencies (after validating net cash economics) or replace weak ones.",
+      "hypothesis": "Vetted non-exclusive agencies each deliver >= 5 qualified opportunities in 14 days at acceptable commission.",
+      "validate": ["Commission economics", "Lead quality", "Duplicate attribution"]
+    },
+    "inkind": {
+      "metric": "Targeted expenses covered by confirmed usable commitments", "unit": "ratio", "review_day": 30,
+      "scale_min": 0.50, "change_min": 0.25, "min_sample": 10,
+      "min_sample_note": "Operational assumption: >= 10 barter proposals sent (the pilot scope) before a final decision.",
+      "action": "Expand viable barter or activate backup suppliers.",
+      "hypothesis": "Barter partners can cover >= 50% of targeted planned expenses with usable commitments by Day 30.",
+      "validate": ["Procurement deadlines", "Product quality", "Genuine replacement value"]
+    },
+    "talent": {
+      "metric": "Qualified brand referrals per talent partner within 14 days", "unit": "count", "window_days": 14,
+      "scale_min": 3, "change_min": 1, "min_sample": 1,
+      "action": "Expand productive talent partners (after rights check) or redirect event inventory.",
+      "hypothesis": "Each confirmed talent partner generates >= 3 qualified brand referrals in 14 days.",
+      "validate": ["Guest confirmation", "Commercial rights"]
+    },
+    "inbound": {
+      "metric": "Qualified enquiry-to-meeting conversion", "unit": "ratio", "review_day": 21,
+      "scale_min": 0.40, "change_min": 0.20, "min_sample": 10, "maturity_days": 7,
+      "action": "Optimize messaging and follow-ups, or pause ineffective promotion.",
+      "hypothesis": "High-intent inbound enquiries convert to meetings at >= 40%.",
+      "validate": ["Enquiry intent", "Follow-up speed"]
+    },
+    "sample_note": "Minimum sample sizes and maturity windows are operational assumptions documented in docs/methodology.md."
+  },
+  "guardrails": {
+    "pipeline_health": {"forecast_vs_base_min": 0.90, "action": "Identify the largest observable funnel bottleneck and recommend shifting resources toward stronger channels."},
+    "deal_velocity": {"max_stage_age_days": 14, "historical_median_cycle_days": 10.1, "action": "Escalate to the marketing head and assign a follow-up.", "note": "The 14-day stage-aging threshold is separate from the historical 10.1-day median opportunity-to-confirmation cycle."},
+    "payment_realization": {"at_risk_days_before_due": 7, "action": "Finance follow-up, escalation and revised forecast."},
+    "inkind_delivery": {"warn_days_before_deadline": 14},
+    "commission": {"max_effective_rate": 0.15},
+    "review_cadence": {"daily": "Pipeline and overdue payments", "weekly": "KPI review and resource reallocation", "fortnightly": "Scale, change or stop decisions"}
+  },
+  "historical_benchmarks_slide": {
+    "prospects": 180, "conversations": 74, "cash_proposals": 42, "confirmed_cash_deals": 20,
+    "confirmed_cash_value_inr": 2000000, "avg_confirmed_cash_deal_inr": 100000, "max_confirmed_cash_deal_inr": 200000,
+    "median_cycle_days": 10.1, "window_days": 87,
+    "note": "Directional; some stages are brand-level and others opportunity-level. Confirmed value is not cash received."
+  }
+}

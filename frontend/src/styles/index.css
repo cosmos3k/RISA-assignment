@@ -1,0 +1,28 @@
+@import "tailwindcss";
+
+@theme {
+  --color-paper: #F8F7F3;
+  --color-ink: #242424;
+  --color-forest: #294D3B;
+  --color-forest-soft: #E4ECE7;
+  --color-terracotta: #B46B4C;
+  --color-terracotta-soft: #F3E4DC;
+  --color-amber: #C2944D;
+  --color-amber-soft: #F5EBD8;
+  --color-stone: #77746F;
+  --color-line: #D8D5CE;
+  --color-surface: #FFFFFF;
+  --font-sans: ui-sans-serif, -apple-system, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+html, body, #root { height: 100%; }
+body { background: var(--color-paper); color: var(--color-ink); font-family: var(--font-sans); font-size: 13.5px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+.num { font-variant-numeric: tabular-nums; }
+table { border-collapse: collapse; width: 100%; }
+th { text-align: left; font-weight: 500; color: var(--color-stone); font-size: 11.5px; text-transform: uppercase; letter-spacing: .03em; padding: 8px 10px; border-bottom: 1px solid var(--color-line); white-space: nowrap; background: #FBFAF7; position: sticky; top: 0; }
+td { padding: 8px 10px; border-bottom: 1px solid #ECEAE4; vertical-align: middle; }
+tr.row:hover td { background: #FBFAF7; }
+input, select, textarea { font: inherit; }
+:focus-visible { outline: 2px solid var(--color-forest); outline-offset: 1px; }
+::-webkit-scrollbar { width: 10px; height: 10px; } ::-webkit-scrollbar-thumb { background: #D8D5CE; border-radius: 6px; }

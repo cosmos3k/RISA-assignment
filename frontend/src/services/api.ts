@@ -1,0 +1,38 @@
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) { super(message); this.status = status; }
+}
+
+async function req<T = any>(method: string, path: string, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, { method, headers: body !== undefined ? { "Content-Type": "application/json" } : undefined, body: body !== undefined ? JSON.stringify(body) : undefined });
+  } catch {
+    throw new ApiError("Cannot reach the SponsorOS API. Is the backend running on port 8000?", 0);
+  }
+  if (!res.ok) {
+    let msg = `${res.status} ${res.statusText}`;
+    try {
+      const j = await res.json();
+      if (typeof j.detail === "string") msg = j.detail;
+      else if (Array.isArray(j.detail)) msg = j.detail.map((d: any) => `${(d.loc || []).slice(1).join(".")}: ${d.msg}`).join("; ");
+    } catch { /* keep default */ }
+    throw new ApiError(msg, res.status);
+  }
+  return res.json();
+}
+
+export const api = {
+  get: <T = any>(p: string) => req<T>("GET", p),
+  post: <T = any>(p: string, b?: unknown) => req<T>("POST", p, b ?? {}),
+  patch: <T = any>(p: string, b: unknown) => req<T>("PATCH", p, b),
+  put: <T = any>(p: string, b: unknown) => req<T>("PUT", p, b),
+  del: <T = any>(p: string) => req<T>("DELETE", p),
+};
+
+export const qs = (o: Record<string, any>) => {
+  const p = new URLSearchParams();
+  Object.entries(o).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== "") p.set(k, String(v)); });
+  const s = p.toString();
+  return s ? `?${s}` : "";
+};

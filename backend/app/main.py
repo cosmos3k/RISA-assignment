@@ -1,0 +1,65 @@
+"""SponsorOS FastAPI app. Serves the API and (if built) the React frontend from one origin."""
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from .api import active, historical, planner
+from .config import FRONTEND_DIST, strategy
+from .database import db, init_schema, rows
+from .services import historical as H
+from .services import seed
+
+@asynccontextmanager
+async def lifespan(_app):
+    _startup()
+    yield
+
+
+app = FastAPI(title="SponsorOS API", version="1.0", lifespan=lifespan,
+              description="Sponsorship Growth Center. Structured, reusable services for dashboards and a future AI copilot.")
+app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_methods=["*"], allow_headers=["*"])
+
+
+def _startup():
+    """Idempotent: creates tables, imports the workbook once, seeds the demo once. Never resets existing data."""
+    init_schema()
+    H.import_workbook(force=False)
+    with db() as c:
+        seed.seed_active(c, reset=False)
+
+
+app.include_router(active.router)
+app.include_router(historical.router)
+app.include_router(planner.router)
+
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.get("/api/config")
+def config():
+    return strategy()
+
+
+@app.get("/api/methodology")
+def methodology():
+    with db() as c:
+        return {"validation": H.validation_report(), "deprioritized_check": H.deprioritized_check(), "config": strategy(),
+                "historical_kpis": H.summary()["kpis"],
+                "counts": {t: c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ["h_brands", "h_contacts", "h_campaigns", "h_interactions", "h_qualification", "h_opportunities", "h_opp_history", "h_activations"]}}
+
+
+if FRONTEND_DIST.exists():
+    app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")
+
+    @app.get("/{path:path}")
+    def spa(path: str):
+        if path.startswith("api/"):
+            raise HTTPException(404, "Not found")
+        f = FRONTEND_DIST / path
+        return FileResponse(f if path and f.is_file() else FRONTEND_DIST / "index.html")
