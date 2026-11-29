@@ -4,7 +4,13 @@ import os
 from datetime import date, datetime
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 ROOT = Path(__file__).resolve().parents[2]
+
+# Local development: load secrets from <repo>/.env. Production (Railway): real environment variables are used.
+# override=False means variables already set in the environment (Railway) always win over the file.
+load_dotenv(ROOT / ".env", override=False)
 STRATEGY_PATH = ROOT / "data" / "config" / "strategy.json"
 WORKBOOK_PATH = ROOT / "data" / "raw" / "Sponsor Dataset.xlsx"
 DB_PATH = Path(os.environ.get("SPONSOROS_DB", ROOT / "data" / "database" / "sponsoros.db"))
@@ -33,3 +39,15 @@ def default_as_of() -> date:
 
 def today_iso() -> str:
     return datetime.now().isoformat(timespec="seconds")
+
+
+def gemini_api_key() -> str | None:
+    """Gemini key from the environment (.env locally, Railway Variables in production). Empty -> None. Never log or return it to clients."""
+    return (os.environ.get("GEMINI_API_KEY") or "").strip() or None
+
+
+# AI copilot settings (all optional except the key). Set on Railway under Variables; locally in .env.
+GEMINI_MODEL = (os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash").strip()
+# Comma-separated list, tried in order if the primary model is overloaded or out of quota.
+GEMINI_FALLBACK_MODELS = [m.strip() for m in (os.environ.get("GEMINI_FALLBACK_MODEL") or "gemini-3.5-flash-lite,gemini-3.1-flash-lite").split(",") if m.strip()]
+COPILOT_ACCESS_CODE = (os.environ.get("COPILOT_ACCESS_CODE") or "").strip()  # optional evaluator access code for hosted demos

@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .api import active, historical, planner
+from .api import active, copilot, historical, planner
 from .config import FRONTEND_DIST, strategy
 from .database import db, init_schema, rows
 from .services import historical as H
@@ -34,6 +34,7 @@ def _startup():
 app.include_router(active.router)
 app.include_router(historical.router)
 app.include_router(planner.router)
+app.include_router(copilot.router)
 
 
 @app.get("/api/health")

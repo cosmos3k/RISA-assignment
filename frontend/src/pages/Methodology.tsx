@@ -109,11 +109,18 @@ export default function Methodology() {
         <ul className="list-disc pl-5 text-[12.5px] space-y-1">
           <li>Historical data is synthetic (fictional brands) and has no payment/receipt records; historical funnel stages mix brand- and opportunity-level counts.</li>
           <li>Active-campaign data is a simulation; stage probabilities, collection curve, minimum sample sizes and qualification bands are planning assumptions.</li>
-          <li>Recommendations come from deterministic rules ("Performance Insights"), not AI. The embedded AI copilot required by the assignment is NOT implemented yet; the APIs are structured so it can be added.</li>
+          <li>"Performance Insights" recommendations are deterministic rules, not AI. The separate <b>Ask AI</b> copilot (Google Gemini) only answers from tool calls into live SponsorOS data; it can mis-summarize, so check the evidence chips. It runs on a free-tier API key, so answers can be slow or briefly unavailable when Google is busy.</li>
           <li>Single-user, no authentication. SQLite requires a persistent filesystem when deployed.</li>
         </ul>
       </Card>
-      <Card title="10 · Updating the strategy" >
+      <Card title="10 · The AI Growth Copilot (Ask AI)">
+        <ul className="list-disc pl-5 text-[12.5px] space-y-1">
+          <li><b>How it works:</b> your question goes to the SponsorOS server, which asks Google Gemini. Gemini cannot see the database; it can only call fixed, read-only tools (overview, funnel, strategies, experiments, sponsors, payments, agencies, tasks, forecast, budget, in-kind, insights, history, what-if scenarios). Each tool reuses the same calculations as the dashboards, and every figure in an answer comes from a tool result.</li>
+          <li><b>Safety:</b> it can never change a payment, deal stage, budget or task. It can only <i>propose</i> a task; a card appears and nothing is saved until you press Confirm. Duplicate tasks are blocked. Contact details are never sent to the AI. The API key stays on the server.</li>
+          <li><b>Labels:</b> answers distinguish historical data, the simulated campaign, forecasts and hypothetical scenarios. If the data cannot answer, it says so.</li>
+        </ul>
+      </Card>
+      <Card title="11 · Updating the strategy" >
         <p className="text-[12.5px]">Edit <code>data/config/strategy.json</code> (targets, funnel cases, packages, qualification weights, stage probabilities, experiment thresholds, guardrails). Runtime rules and thresholds are read on every request. Campaign owners/targets/budgets are <b>copied into the database on first init</b> and are then user-editable, so config edits never silently overwrite your changes; use <code>POST /api/active/campaigns/sync-from-config</code> to add new campaigns only, or reset the demo workspace to re-initialize from the config.</p>
         <div className="mt-3 flex items-center gap-3"><Button variant="danger" onClick={() => setReset(true)}>Reset simulated demo workspace…</Button><span className="text-[12px] text-stone">Wipes active/simulated records only. Historical data is untouched. Never runs automatically.</span></div>
         {msg && <div className="mt-2"><Notice tone="green">{msg}</Notice></div>}

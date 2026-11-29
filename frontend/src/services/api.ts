@@ -6,7 +6,10 @@ export class ApiError extends Error {
 async function req<T = any>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(path, { method, headers: body !== undefined ? { "Content-Type": "application/json" } : undefined, body: body !== undefined ? JSON.stringify(body) : undefined });
+    const headers: Record<string, string> = {};
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    try { const code = sessionStorage.getItem("sponsoros.access"); if (code && path.startsWith("/api/copilot")) headers["X-Access-Code"] = code; } catch { /* storage unavailable */ }
+    res = await fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
   } catch {
     throw new ApiError("Cannot reach the SponsorOS server. If you are running it locally, start it with ./start.sh, then press Retry.", 0);
   }
@@ -15,6 +18,7 @@ async function req<T = any>(method: string, path: string, body?: unknown): Promi
     try {
       const j = await res.json();
       if (typeof j.detail === "string") msg = j.detail;
+      else if (j.detail && typeof j.detail === "object" && !Array.isArray(j.detail) && j.detail.message) msg = j.detail.message;
       else if (Array.isArray(j.detail)) msg = j.detail.map((d: any) => `${(d.loc || []).slice(1).join(".")}: ${d.msg}`).join("; ");
     } catch { /* keep default */ }
     throw new ApiError(msg, res.status);

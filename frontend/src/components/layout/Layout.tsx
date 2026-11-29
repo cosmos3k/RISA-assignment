@@ -1,9 +1,11 @@
+import { useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
-import { BarChart3, Compass, Database, History, IndianRupee, LayoutDashboard, ListChecks, Users } from "lucide-react";
+import { BarChart3, Compass, Database, History, IndianRupee, LayoutDashboard, ListChecks, Sparkles, Users } from "lucide-react";
 import { useApp } from "../../hooks/useApp";
 import { Select, Input } from "../forms/Fields";
 import { Badge, Button, cx } from "../shared/ui";
 import { fmtDate } from "../../utils/format";
+import CopilotPanel from "../copilot/CopilotPanel";
 
 const MAIN = [
   { to: "/", label: "Overview", q: "Are we on track?", icon: LayoutDashboard },
@@ -27,6 +29,7 @@ function Item({ n }: { n: (typeof MAIN)[number] }) {
 
 export default function Layout() {
   const { settings, updateSettings, serverUp, recheck } = useApp();
+  const [ai, setAi] = useState(false);
   const day = settings ? Math.round((new Date(settings.as_of_date).getTime() - new Date(settings.campaign_start).getTime()) / 86400000) + 1 : null;
   const left = settings ? Math.round((new Date(settings.festival_start).getTime() - new Date(settings.as_of_date).getTime()) / 86400000) : null;
   return (
@@ -46,8 +49,8 @@ export default function Layout() {
             <div className="font-semibold flex items-center gap-2">CampusFest Mumbai <Badge tone="amber" title="All campaign records are simulated demonstration data, kept separate from the historical workbook">Simulated campaign</Badge></div>
             <div className="text-[11.5px] text-stone">90-day sponsorship drive · goal: maximize cash collected before the festival</div>
           </div>
-          {settings && (
-            <div className="ml-auto flex items-center gap-3 flex-wrap">
+          <div className="ml-auto flex items-center gap-3 flex-wrap">
+          {settings && (<>
               <Badge tone="grey">Day {day} of {settings.campaign_days}</Badge>
               <Badge tone={left !== null && left < 21 ? "terracotta" : "grey"}>{left} days to festival ({fmtDate(settings.festival_start)})</Badge>
               <label className="flex items-center gap-1.5" title="The simulated 'today'. It drives overdue payments, deal age and the forecast. It is not your computer's clock.">
@@ -55,8 +58,9 @@ export default function Layout() {
                 <Input type="date" value={settings.as_of_date} onChange={(e) => e.target.value && updateSettings({ as_of_date: e.target.value })} className="!w-[140px] !py-1" aria-label="Simulated as-of date" />
               </label>
               <Select value={settings.target_case} onChange={(v) => updateSettings({ target_case: v })} options={[{ value: "base", label: "Base target (₹28.05L)" }, { value: "stretch", label: "Stretch target (₹47.25L)" }]} className="!w-[190px] !py-1" aria-label="Target case" />
-            </div>
-          )}
+          </>)}
+            <Button variant="primary" onClick={() => setAi((v) => !v)} aria-label="Ask AI" aria-expanded={ai}><Sparkles size={14} />Ask AI</Button>
+          </div>
         </header>
         {serverUp === false && (
           <div className="bg-terracotta-soft text-terracotta text-[12.5px] px-5 py-2 border-b border-terracotta/30 flex items-center gap-3">
@@ -66,6 +70,7 @@ export default function Layout() {
         )}
         <main className="flex-1 overflow-y-auto p-5"><Outlet /></main>
       </div>
+      <CopilotPanel open={ai} onClose={() => setAi(false)} />
     </div>
   );
 }

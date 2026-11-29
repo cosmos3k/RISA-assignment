@@ -26,4 +26,25 @@ Tip: if you want a clean demo state, go to *Data & Methodology → Reset simulat
 
 **How the team executes.** Any recommendation becomes a task with an owner, deadline and priority after a person confirms it. Payments, deal stages and spend are recorded in the app and every number updates immediately.
 
-**Assumptions and limitations.** The live campaign is simulated demonstration data. Close probabilities, the collection curve, minimum sample sizes and priority-score bands are planning assumptions. The historical data is fictional and has no payment records. The embedded AI copilot from the assignment is **not built yet**; the data services are ready for it.
+**Assumptions and limitations.** The live campaign is simulated demonstration data. Close probabilities, the collection curve, minimum sample sizes and priority-score bands are planning assumptions. The historical data is fictional and has no payment records. The AI copilot (Ask AI) runs on a free-tier Gemini key, so replies can occasionally be slow; it can only read data and propose tasks, and it can mis-summarize, so I show its evidence chips.
+
+---
+
+# 2-minute AI Copilot demo
+
+Click **Ask AI** (top-right, on any page). It answers from live SponsorOS data and can only *read* — it never changes records. If a reply takes a few seconds, say: "it is looking up the live numbers first".
+
+| # | Type this | What to point out | What to say |
+|---|---|---|---|
+| 1 · 20s | "How much cash have we collected, and are we on track?" | ₹2.90L collected, projected ₹22.12L, ₹5.93L gap; the chip under the answer (overview · day 35). | "It does not guess: it looked up today's numbers. The chips show where each answer came from." |
+| 2 · 25s | "Compare all five strategies — which gives the most cash per rupee?" | Alumni ₹17.50 per rupee; in-kind shown as savings, not cash. | "Same data as the Growth Strategies page, but I can ask in my own words. It keeps cash and in-kind savings separate." |
+| 3 · 25s | "Why is Sponsorly India underperforming?" | 1 qualified lead in 14 days vs the stop line; "Observed" vs "possible reasons". | "It uses the rules from my Slide 3 — stop below 2 — and separates what the data shows from guesses." |
+| 4 · 20s | "What if our average deal size rises 20%?" | ₹33.66L, labelled hypothetical. | "This runs my Revenue Planner formula. It is a what-if, not an actual result." |
+| 5 · 15s | "How much cash did sponsors actually pay us in CampusFest 2025?" | "Unknown — no payment receipts"; ₹20L is confirmed value, not cash. | "It refuses to make up numbers the data does not have." |
+| 6 · 25s | "Please create a task for the finance coordinator to chase the overdue payments." | The proposed task card — owner, priority, deadline, reason. Press **Confirm & create task**, then open Action Center. | "The AI only proposes. Nothing is saved until I confirm, and it will not create a duplicate." |
+
+Follow-up to try: "Which strategy has collected the most cash?" then "Why is it performing better?" — it remembers the conversation but re-checks the data each time.
+
+If the AI says it is busy or out of quota: wait a minute and press **Retry**. The rest of SponsorOS keeps working without the AI.
+
+**How to explain the architecture (non-technical):** "I ask a question. The app gives an AI model a fixed menu of safe look-up buttons — like 'get strategy results'. The AI presses the buttons it needs, the app runs them on the real database using the same math as the dashboards, and the AI writes up the result in plain English. The AI never has direct access to the database and cannot change anything; if it suggests a task, I have to confirm it."

@@ -17,4 +17,4 @@ Rules/thresholds/cases are read live. Campaign owner/targets/budget are copied t
 Scale / Change / Stop come straight from the thresholds. *Collect more data* covers both "before the review date" and "review date reached but sample too small" (the API still distinguishes `collecting_data` and `insufficient_evidence`).
 
 ## AI copilot
-Not implemented in this phase. Recommendations are rule-based and labelled as such.
+The Ask AI copilot (Gemini, function calling) answers only from read-only tools that wrap the same analytics, forecasting, experiment, recommendation, historical and planner services used by the dashboards. It never writes data; tasks are proposed and saved only after the user confirms. Historical (workbook) facts, simulated-campaign facts, forecasts and hypothetical scenarios are labelled separately, and historical confirmed value is never described as cash received. Rule-based Performance Insights remain separate and are not labelled AI. Full architecture, tool list, security measures and limitations: README → *AI Growth Copilot*.
